@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2048</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+/* 2048: sliding number tiles in warm sand colours, on the Quick games graph paper */
+.g48{position:relative;width:100%;aspect-ratio:1;background:#bbada0;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+.g48 .cell,.g48 .tile{position:absolute;border-radius:8px}
+.g48 .cell{background:#cdc1b4}
+.g48 .tile{display:grid;place-items:center;font:800 1px Nunito,system-ui,sans-serif;transition:left .11s ease-out,top .11s ease-out;z-index:1}
+.g48 .tile.new{animation:appear .18s ease-out}
+.g48 .tile.pop{animation:pop .2s ease-out;z-index:2}
+@keyframes appear{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes pop{0%{transform:scale(1)}50%{transform:scale(1.16)}100%{transform:scale(1)}}
+.arrows{display:flex;justify-content:center;gap:8px}
+.arrows button{width:56px;height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:800 22px Nunito,sans-serif;cursor:pointer;touch-action:manipulation}
+.goal{color:var(--soft);font-weight:700;margin:0;text-align:center}
+</style>
+</head>
+<body>
+<script src="qg.js"></script>
+<script>
+{
+const Q = QG.solo({ title: '2048', mainWidth: '520px' });
+const { $, store, seg, onSeg, press, help } = Q;
+const LV = { easy: { n: 5, goal: 2048, four: .1 }, med: { n: 4, goal: 2048, four: .1 }, hard: { n: 3, goal: 512, four: .2 } };
+const COLORS = { 2: ['#eee4da', '#776e65'], 4: ['#ede0c8', '#776e65'], 8: ['#f2b179', '#f9f6f2'], 16: ['#f59563', '#f9f6f2'], 32: ['#f67c5f', '#f9f6f2'], 64: ['#f65e3b', '#f9f6f2'], 128: ['#edcf72', '#f9f6f2'], 256: ['#edcc61', '#f9f6f2'], 512: ['#edc850', '#f9f6f2'], 1024: ['#edc53f', '#f9f6f2'], 2048: ['#edc22e', '#f9f6f2'] };
+const K = 'closet-2048';
+let saved = store.get(K, {});
+let lvl = LV[saved.lvl] ? saved.lvl : 'med';
+let G = null, prev = null, nextId = 1, busy = false;
+
+$('top').innerHTML = `<div class="stat"><div><small>Score</small><b id="score">0</b></div><div><small>Best</small><b id="best">0</b></div><div><small>Goal</small><b id="goalv"></b></div></div>`;
+$('below').innerHTML = `<p class="goal" id="hint">Swipe on the board, or use the arrow keys.</p><div class="arrows" aria-label="Move tiles"><button type="button" data-d="left" aria-label="Left">&#8592;</button><button type="button" data-d="up" aria-label="Up">&#8593;</button><button type="button" data-d="down" aria-label="Down">&#8595;</button><button type="button" data-d="right" aria-label="Right">&#8594;</button></div>`;
+$('panel').innerHTML = `
+  <div class="row"><button class="btn" id="undo" type="button">Undo</button><button class="btn primary" id="new" type="button">New game</button></div>
+  <div><span class="lbl">Level</span>${seg('lvl', [['easy', 'Easy', '5×5'], ['med', 'Medium', '4×4'], ['hard', 'Hard', '3×3']], lvl)}</div>
+  ${help(['Swipe up, down, left or right. Every tile slides as far as it can.', 'When two tiles with the same number touch, they join into one: 2 and 2 make 4, 4 and 4 make 8.', 'A new 2 or 4 appears after every move.', 'Make the goal tile to win: 2048 on Easy and Medium, 512 on Hard. Then keep going for a high score!', 'The game ends when the board is full and nothing can join.', 'Easy has a bigger board. Hard is a tiny board with more 4s.'])}`;
+
+const empty = () => { const n = LV[lvl].n, used = new Set(G.tiles.map(t => t.r * n + t.c)), out = []; for (let k = 0; k < n * n; k++) if (!used.has(k)) out.push(k); return out; };
+function addTile() {
+  const e = empty(); if (!e.length) return;
+  const k = e[Math.floor(Math.random() * e.length)], n = LV[lvl].n;
+  G.tiles.push({ id: nextId++, v: Math.random() < LV[lvl].four ? 4 : 2, r: Math.floor(k / n), c: k % n, fresh: true });
+}
+function newGame() {
+  G = { tiles: [], score: 0, won: false, over: false };
+  prev = null; addTile(); addTile(); save(); $('over').hidden = true; draw(true);
+}
+function save() { saved = store.get(K, {}); saved.lvl = lvl; saved['g-' + lvl] = G; store.set(K, saved); }
+const bestOf = () => (store.get(K, {}).best || {})[lvl] || 0;
+function setBest(v) { const s = store.get(K, {}); s.best = s.best || {}; if (v > (s.best[lvl] || 0)) { s.best[lvl] = v; store.set(K, s); } }
+
+/* slide every line toward the edge. Returns true if anything moved. */
+function move(dir) {
+  if (!G || G.over || busy) return false;
+  const n = LV[lvl].n, grid = Array.from({ length: n }, () => Array(n).fill(null));
+  for (const t of G.tiles) { t.fresh = false; t.merged = false; grid[t.r][t.c] = t; }
+  const snap = JSON.parse(JSON.stringify(G));
+  let moved = false, gain = 0; const dead = [];
+  for (let i = 0; i < n; i++) {
+    const line = [];
+    for (let j = 0; j < n; j++) {
+      const [r, c] = dir === 'left' ? [i, j] : dir === 'right' ? [i, n - 1 - j] : dir === 'up' ? [j, i] : [n - 1 - j, i];
+      line.push([r, c]);
+    }
+    const ts = line.map(([r, c]) => grid[r][c]).filter(Boolean);
+    let w = 0;
+    for (let k = 0; k < ts.length; k++) {
+      const t = ts[k], [r, c] = line[w];
+      if (k + 1 < ts.length && ts[k + 1].v === t.v) {
+        const u = ts[k + 1];
+        for (const x of [t, u]) { if (x.r !== r || x.c !== c) moved = true; x.r = r; x.c = c; dead.push(x); }
+        const m = { id: nextId++, v: t.v * 2, r, c, merged: true };
+        G.tiles.push(m); gain += m.v; k++;
+      } else { if (t.r !== r || t.c !== c) moved = true; t.r = r; t.c = c; }
+      w++;
+    }
+  }
+  if (!moved) return false;
+  prev = snap;
+  G.score += gain;
+  busy = true;
+  draw(false, dead);
+  setTimeout(() => {
+    G.tiles = G.tiles.filter(t => !dead.includes(t));
+    addTile(); busy = false;
+    if (!G.won && G.tiles.some(t => t.v >= LV[lvl].goal)) { G.won = true; setBest(G.score); save(); draw(false); end(true); return; }
+    if (!canMove()) { G.over = true; setBest(G.score); save(); draw(false); setTimeout(() => end(false), 500); return; }
+    setBest(G.score); save(); draw(false);
+  }, 115);
+  return true;
+}
+function canMove() {
+  const n = LV[lvl].n; if (G.tiles.length < n * n) return true;
+  const g = Array.from({ length: n }, () => Array(n).fill(0)); for (const t of G.tiles) g[t.r][t.c] = t.v;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if ((c + 1 < n && g[r][c] === g[r][c + 1]) || (r + 1 < n && g[r][c] === g[r + 1][c])) return true;
+  return false;
+}
+function end(win) {
+  $('wt').textContent = win ? `You made ${LV[lvl].goal}!` : 'No more moves';
+  $('wt').style.color = win ? '#c99a00' : '';
+  $('ws').textContent = `Score ${G.score}  ·  Best ${bestOf()}`;
+  $('look').textContent = win ? 'Keep going' : 'See board';
+  $('again').textContent = 'New game';
+  $('over').hidden = false;
+}
+
+/* drawing */
+function draw(full, dead = []) {
+  const n = LV[lvl].n, el = $('board');
+  const gap = 12 / (n + 1) * (n === 3 ? 1.2 : 1), s = (100 - gap * (n + 1)) / n, at = i => (gap + i * (s + gap)) + '%';
+  let box = el.querySelector('.g48');
+  if (full || !box || box.dataset.n !== String(n)) {
+    el.innerHTML = `<div class="g48" data-n="${n}" role="img" aria-label="2048 board"></div>`;
+    box = el.querySelector('.g48');
+    let cells = ''; for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) cells += `<div class="cell" style="left:${at(c)};top:${at(r)};width:${s}%;height:${s}%"></div>`;
+    box.innerHTML = cells;
+  }
+  const px = box.clientWidth * s / 100, keep = new Set();
+  for (const t of G.tiles) {
+    keep.add(String(t.id));
+    let d = box.querySelector(`[data-id="${t.id}"]`);
+    const fresh = !d;
+    if (!d) { d = document.createElement('div'); d.className = 'tile'; d.dataset.id = t.id; box.appendChild(d); }
+    const [bg, fg] = COLORS[t.v] || ['#3c3a32', '#f9f6f2'], digits = String(t.v).length;
+    d.style.width = s + '%'; d.style.height = s + '%'; d.style.background = bg; d.style.color = fg;
+    d.style.fontSize = Math.round(px * (digits <= 2 ? .46 : digits === 3 ? .38 : digits === 4 ? .3 : .24)) + 'px';
+    d.textContent = t.v;
+    if (fresh && t.merged) { d.style.left = at(t.c); d.style.top = at(t.r); d.style.visibility = 'hidden'; setTimeout(() => { d.style.visibility = ''; d.classList.add('pop'); }, 105); }
+    else if (fresh) { d.style.left = at(t.c); d.style.top = at(t.r); d.classList.add('new'); }
+    else { d.style.left = at(t.c); d.style.top = at(t.r); }
+    if (dead.includes(t)) d.style.zIndex = 0;
+  }
+  for (const d of [...box.querySelectorAll('.tile')]) if (!keep.has(d.dataset.id)) d.remove();
+  $('score').textContent = G.score; $('best').textContent = Math.max(bestOf(), G.score); $('goalv').textContent = LV[lvl].goal;
+  $('undo').disabled = !prev; $('undo').hidden = lvl !== 'easy';
+  $('status').textContent = G.over ? 'Game over' : G.won ? 'Keep going!' : '';
+}
+
+/* input */
+const DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' };
+addEventListener('keydown', e => { const d = DIRS[e.key]; if (d && !e.target.closest('input')) { e.preventDefault(); move(d); } });
+let sx = 0, sy = 0, sid = null;
+$('board').addEventListener('pointerdown', e => { sid = e.pointerId; sx = e.clientX; sy = e.clientY; try { $('board').setPointerCapture(e.pointerId); } catch (x) {} });
+$('board').addEventListener('pointerup', e => {
+  if (e.pointerId !== sid) return; sid = null;
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+});
+$('board').addEventListener('pointercancel', () => { sid = null; });
+document.querySelector('.arrows').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) move(b.dataset.d); });
+$('new').addEventListener('click', newGame);
+$('again').addEventListener('click', newGame);
+$('undo').addEventListener('click', () => { if (!prev || lvl !== 'easy') return; G = prev; prev = null; save(); $('over').hidden = true; draw(true); });
+onSeg('lvl', v => { if (v === lvl) return; save(); lvl = v; press('lvl', lvl); prev = null; const g = store.get(K, {})['g-' + lvl]; saved.lvl = lvl; store.set(K, Object.assign(store.get(K, {}), { lvl })); if (g && g.tiles && !g.over) { G = g; nextId = Math.max(0, ...G.tiles.map(t => t.id)) + 1; $('over').hidden = true; draw(true); } else newGame(); });
+addEventListener('resize', () => G && draw(false));
+
+const g0 = saved['g-' + lvl];
+if (g0 && g0.tiles && g0.tiles.length && !g0.over) { G = g0; nextId = Math.max(0, ...G.tiles.map(t => t.id)) + 1; draw(true); } else newGame();
+window.__g48 = { get G() { return G; }, move, newGame, setLvl: v => { lvl = v; newGame(); } };
+}
+</script>
+</body>
+</html>

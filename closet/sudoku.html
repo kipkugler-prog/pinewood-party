@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sudoku</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+/* Sudoku: a pencil puzzle on graph paper. Printed numbers in ink, yours in blue pencil */
+.sdw{container-type:inline-size;width:100%}
+.sd{display:grid;width:100%;aspect-ratio:1;border:3px solid var(--dot);border-radius:6px;overflow:hidden;background:var(--card);user-select:none;-webkit-user-select:none}
+.sd button{position:relative;border:0;margin:0;padding:0;background:transparent;color:var(--ink);font:400 calc(100cqw / var(--n) * .62)/1 'Patrick Hand',cursive;cursor:pointer;touch-action:manipulation;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sd button.br{border-right:3px solid var(--dot)}
+.sd button.bb{border-bottom:3px solid var(--dot)}
+.sd button.peer{background:light-dark(#eef3fb,#1d2836)}
+.sd button.same{background:light-dark(#d9e6fb,#243a5a)}
+.sd button.sel{background:light-dark(#ffe9a8,#5a4a14)}
+.sd button.given{font-weight:700;font-family:Nunito,system-ui,sans-serif;font-size:calc(100cqw / var(--n) * .5)}
+.sd button.mine{color:var(--p0)}
+.sd button.bad{color:var(--bad);background:light-dark(#fde3df,#4a1e1a)}
+.sd button.flash{animation:flash .6s ease-out}
+@keyframes flash{0%{background:#ffd23f}100%{}}
+.sd .notes{position:absolute;inset:6%;display:grid;font:700 calc(100cqw / var(--n) * .2)/1 Nunito,system-ui,sans-serif;color:var(--soft)}
+.sd .notes span{display:grid;place-items:center}
+.pad{display:grid;gap:8px}
+.pad .nums{display:grid;gap:6px}
+.pad .nums button{min-height:54px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--p0);font:400 32px/1 'Patrick Hand',cursive;cursor:pointer;touch-action:manipulation;position:relative}
+.pad .nums button small{position:absolute;right:5px;bottom:3px;font:700 10px Nunito,sans-serif;color:var(--soft)}
+.pad .nums button.done{opacity:.3}
+.pad .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.pad .tools button{min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:700 14px Nunito,sans-serif;cursor:pointer;touch-action:manipulation}
+.pad .tools button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+</style>
+</head>
+<body>
+<script src="qg.js"></script>
+<script>
+{
+const Q = QG.solo({ title: 'Sudoku', mainWidth: '520px' });
+const { $, store, seg, onSeg, press, help } = Q;
+const BOX = { 4: [2, 2], 6: [2, 3], 9: [3, 3] };
+const GIVENS = { 4: { easy: 9, med: 7, hard: 5 }, 6: { easy: 20, med: 15, hard: 12 }, 9: { easy: 38, med: 30, hard: 25 } };
+const K = 'closet-sudoku', LVN = { easy: 'Easy', med: 'Medium', hard: 'Hard' };
+let saved = store.get(K, {});
+let size = BOX[saved.size] ? +saved.size : 9, lvl = LVN[saved.lvl] ? saved.lvl : 'easy';
+let P = null, sel = -1, notesOn = false, hist = [], tick = null;
+
+/* ---------- puzzle maker ---------- */
+function peersOf(N) {
+  const [bh, bw] = BOX[N], out = [];
+  for (let k = 0; k < N * N; k++) {
+    const r = Math.floor(k / N), c = k % N, br = r - r % bh, bc = c - c % bw, s = new Set();
+    for (let i = 0; i < N; i++) { s.add(r * N + i); s.add(i * N + c); }
+    for (let i = 0; i < bh; i++) for (let j = 0; j < bw; j++) s.add((br + i) * N + bc + j);
+    s.delete(k); out.push([...s]);
+  }
+  return out;
+}
+const PEERS = { 4: peersOf(4), 6: peersOf(6), 9: peersOf(9) };
+function solve(g, N, limit, rand) {
+  /* fills g in place with the first solution; returns how many solutions were found, up to limit */
+  const peers = PEERS[N]; let count = 0;
+  const cand = k => { let m = (1 << (N + 1)) - 2; for (const p of peers[k]) if (g[p]) m &= ~(1 << g[p]); return m; };
+  function rec() {
+    let best = -1, bm = 0, bc = 99;
+    for (let k = 0; k < N * N; k++) if (!g[k]) { const m = cand(k); let c = 0; for (let v = 1; v <= N; v++) if (m >> v & 1) c++; if (c < bc) { bc = c; best = k; bm = m; if (c <= 1) break; } }
+    if (best < 0) { count++; return count >= limit; }
+    if (!bc) return false;
+    const vals = []; for (let v = 1; v <= N; v++) if (bm >> v & 1) vals.push(v);
+    if (rand) for (let i = vals.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [vals[i], vals[j]] = [vals[j], vals[i]]; }
+    for (const v of vals) { g[best] = v; if (rec()) return true; }
+    g[best] = 0; return false;
+  }
+  rec(); return count;
+}
+function make(N, level) {
+  const target = GIVENS[N][level], t0 = performance.now();
+  let best = null;
+  do {
+    const sol = Array(N * N).fill(0); solve(sol, N, 1, true);
+    const g = sol.slice(), order = [...Array(N * N).keys()].sort(() => Math.random() - .5);
+    let givens = N * N;
+    for (const k of order) {
+      if (givens <= target) break;
+      const k2 = N * N - 1 - k, pair = N === 9 && k2 !== k && g[k2] && givens - 2 >= target - 1;
+      const a = g[k], b = pair ? g[k2] : 0;
+      g[k] = 0; if (pair) g[k2] = 0;
+      if (solve(g.slice(), N, 2, false) !== 1) { g[k] = a; if (pair) g[k2] = b; }
+      else givens -= pair ? 2 : 1;
+    }
+    if (!best || givens < best.givens) best = { sol, g, givens };
+  } while (best.givens > target + 1 && performance.now() - t0 < 1500);
+  return best;
+}
+
+/* ---------- game ---------- */
+function fresh() {
+  const m = make(size, lvl);
+  P = { N: size, lvl, sol: m.sol, given: m.g.map(v => v > 0), v: m.g.slice(), notes: Array(size * size).fill(0), mistakes: 0, hints: 0, t: 0, done: false };
+  hist = []; sel = -1; $('over').hidden = true; save(); start(); build(); draw();
+}
+function save() { saved = store.get(K, {}); saved.size = size; saved.lvl = lvl; saved.game = P; store.set(K, saved); }
+function start() { clearInterval(tick); if (P.done) return; tick = setInterval(() => { if (document.hidden || P.done) return; P.t++; $('time').textContent = fmt(P.t); if (P.t % 5 === 0) save(); }, 1000); }
+const fmt = t => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+const bestKey = () => size + '-' + lvl;
+function put(v) {
+  if (sel < 0 || P.done || P.given[sel]) return;
+  const k = sel;
+  if (notesOn && v && P.v[k]) return;
+  hist.push({ k, v: P.v[k], n: P.notes[k], g: P.given[k], peers: PEERS[P.N][k].map(p => [p, P.notes[p]]) });
+  if (notesOn && v) P.notes[k] ^= 1 << v;
+  else if (!v) { P.v[k] = 0; P.notes[k] = 0; }
+  else {
+    if (P.v[k] === v) { P.v[k] = 0; }
+    else {
+      P.v[k] = v; P.notes[k] = 0;
+      if (v !== P.sol[k]) P.mistakes++;
+      else for (const p of PEERS[P.N][k]) P.notes[p] &= ~(1 << v);
+    }
+  }
+  check(); save(); draw();
+}
+function hint() {
+  if (P.done) return;
+  let k = sel;
+  if (k < 0 || P.given[k] || P.v[k] === P.sol[k]) { const open = P.v.map((v, i) => v !== P.sol[i] ? i : -1).filter(i => i >= 0); if (!open.length) return; k = open[Math.floor(Math.random() * open.length)]; }
+  hist.push({ k, v: P.v[k], n: P.notes[k], g: P.given[k], peers: PEERS[P.N][k].map(p => [p, P.notes[p]]) });
+  P.v[k] = P.sol[k]; P.notes[k] = 0; P.given[k] = true; P.hints++; sel = k;
+  for (const p of PEERS[P.N][k]) P.notes[p] &= ~(1 << P.sol[k]);
+  check(); save(); draw(k);
+}
+function undo() {
+  const h = hist.pop(); if (!h || P.done) return;
+  P.v[h.k] = h.v; P.notes[h.k] = h.n; P.given[h.k] = h.g; for (const [p, n] of h.peers) P.notes[p] = n; sel = h.k; save(); draw();
+}
+function check() {
+  if (!P.v.every((v, i) => v === P.sol[i])) return;
+  P.done = true; clearInterval(tick);
+  const s = store.get(K, {}); s.best = s.best || {}; const rec = !P.hints && (!s.best[bestKey()] || P.t < s.best[bestKey()]);
+  if (rec) { s.best[bestKey()] = P.t; } s.game = P; store.set(K, s);
+  setTimeout(() => {
+    $('wt').textContent = rec ? 'New best time!' : 'Solved!'; $('wt').style.color = 'var(--good)';
+    $('ws').textContent = `${fmt(P.t)} on ${size}×${size} ${LVN[lvl]}` + (P.mistakes ? `, ${P.mistakes} mistake${P.mistakes > 1 ? 's' : ''}` : ', no mistakes') + (P.hints ? `, ${P.hints} hint${P.hints > 1 ? 's' : ''}` : '') + '.';
+    $('look').textContent = 'See puzzle'; $('again').textContent = 'New puzzle'; $('over').hidden = false;
+  }, 500);
+}
+
+/* ---------- drawing ---------- */
+$('top').innerHTML = `<div class="stat"><div><small>Time</small><b id="time">0:00</b></div><div><small>Mistakes</small><b id="miss">0</b></div><div><small>Best time</small><b id="best">-</b></div></div>`;
+$('panel').innerHTML = `
+  <div class="row"><button class="btn primary" id="new" type="button">New puzzle</button></div>
+  <div><span class="lbl">Size</span>${seg('size', [['4', '4×4', 'kids'], ['6', '6×6', 'junior'], ['9', '9×9', 'classic']], size)}</div>
+  <div><span class="lbl">Level</span>${seg('lvl', [['easy', 'Easy'], ['med', 'Medium'], ['hard', 'Hard']], lvl)}</div>
+  ${help(['Every row, every column and every box must have each number exactly once.', 'Tap a square, then tap a number. Printed numbers can’t be changed.', 'Wrong numbers turn red, so you can fix them.', 'Turn on Notes to pencil in the numbers a square might be.', 'Stuck? Hint fills in one square for you. (Puzzles solved with hints don’t count for best time.)', 'The 4×4 kids size uses only 1 to 4, and 6×6 uses 1 to 6.'])}`;
+function build() {
+  const N = P.N, [bh, bw] = BOX[N];
+  $('board').innerHTML = `<div class="sdw"><div class="sd" id="sd" role="grid" aria-label="Sudoku grid" style="--n:${N};grid-template-columns:repeat(${N},1fr)">${Array.from({ length: N * N }, (_, k) => { const r = Math.floor(k / N), c = k % N; return `<button type="button" data-k="${k}" class="${(c % bw === bw - 1 && c < N - 1) ? 'br' : ''}${(r % bh === bh - 1 && r < N - 1) ? ' bb' : ''}"></button>`; }).join('')}</div></div>`;
+  $('below').innerHTML = `<div class="pad"><div class="nums" id="nums" style="grid-template-columns:repeat(${N <= 6 ? N : 9},1fr)">${Array.from({ length: N }, (_, i) => `<button type="button" data-v="${i + 1}" aria-label="${i + 1}">${i + 1}<small></small></button>`).join('')}</div>
+    <div class="tools"><button type="button" id="undo">Undo</button><button type="button" id="erase">Erase</button><button type="button" id="notes" aria-pressed="${notesOn}">Notes</button><button type="button" id="hint">Hint</button></div></div>`;
+  if (N === 9 && innerWidth < 420) $('nums').style.gap = '4px';
+  $('undo').addEventListener('click', undo); $('erase').addEventListener('click', () => put(0)); $('hint').addEventListener('click', hint);
+  $('notes').addEventListener('click', () => { notesOn = !notesOn; $('notes').setAttribute('aria-pressed', notesOn); draw(); });
+  $('nums').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) put(+b.dataset.v); });
+}
+function draw(flash) {
+  const N = P.N, [bh, bw] = BOX[N], btns = $('sd').children;
+  const sr = sel >= 0 ? Math.floor(sel / N) : -1, sc = sel % N, sv = sel >= 0 ? P.v[sel] : 0;
+  const box = k => Math.floor(Math.floor(k / N) / bh) * 10 + Math.floor((k % N) / bw);
+  for (let k = 0; k < N * N; k++) {
+    const b = btns[k], v = P.v[k], r = Math.floor(k / N), c = k % N;
+    b.classList.toggle('given', P.given[k]);
+    b.classList.toggle('mine', !P.given[k] && v > 0);
+    b.classList.toggle('bad', !P.given[k] && v > 0 && v !== P.sol[k]);
+    b.classList.toggle('sel', k === sel);
+    b.classList.toggle('same', k !== sel && sv > 0 && v === sv);
+    b.classList.toggle('peer', sel >= 0 && k !== sel && (r === sr || c === sc || box(k) === box(sel)));
+    if (v) b.textContent = v;
+    else if (P.notes[k]) { const [nr, nc] = N === 9 ? [3, 3] : N === 6 ? [2, 3] : [2, 2]; b.innerHTML = `<span class="notes" style="grid-template-columns:repeat(${nc},1fr);grid-template-rows:repeat(${nr},1fr)">${Array.from({ length: N }, (_, i) => `<span>${P.notes[k] >> (i + 1) & 1 ? i + 1 : ''}</span>`).join('')}</span>`; }
+    else b.textContent = '';
+    b.setAttribute('aria-label', `Row ${r + 1}, column ${c + 1}: ${v || 'empty'}${P.given[k] ? ' (printed)' : ''}`);
+    if (flash === k) { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
+  }
+  for (const nb of $('nums').children) { const v = +nb.dataset.v, left = N - P.v.filter((x, i) => x === v && x === P.sol[i]).length; nb.classList.toggle('done', left === 0); nb.querySelector('small').textContent = left || ''; }
+  $('time').textContent = fmt(P.t); $('miss').textContent = P.mistakes;
+  const best = (store.get(K, {}).best || {})[bestKey()]; $('best').textContent = best ? fmt(best) : '-';
+  $('undo').disabled = !hist.length || P.done;
+  $('status').textContent = P.done ? 'Solved!' : sel < 0 ? 'Tap a square to start.' : notesOn ? 'Notes are on: numbers go in small.' : '';
+}
+
+/* ---------- input ---------- */
+$('board').addEventListener('click', e => { const b = e.target.closest('#sd button'); if (!b) return; sel = +b.dataset.k; draw(); });
+addEventListener('keydown', e => {
+  if (!P || e.target.closest('input') || e.metaKey || e.ctrlKey) return;
+  const N = P.N;
+  if (/^[1-9]$/.test(e.key) && +e.key <= N) { put(+e.key); e.preventDefault(); return; }
+  if (['Backspace', 'Delete', '0'].includes(e.key)) { put(0); e.preventDefault(); return; }
+  if (e.key === 'n' || e.key === 'N') { notesOn = !notesOn; $('notes').setAttribute('aria-pressed', notesOn); draw(); return; }
+  const mv = { ArrowUp: -N, ArrowDown: N, ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (mv) { e.preventDefault(); if (sel < 0) sel = 0; else { const r = Math.floor(sel / N), c = sel % N; if (e.key === 'ArrowLeft' && c > 0 || e.key === 'ArrowRight' && c < N - 1 || e.key === 'ArrowUp' && r > 0 || e.key === 'ArrowDown' && r < N - 1) sel += mv; } draw(); }
+});
+$('new').addEventListener('click', fresh); $('again').addEventListener('click', fresh);
+onSeg('size', v => { size = +v; press('size', size); fresh(); });
+onSeg('lvl', v => { lvl = v; press('lvl', lvl); fresh(); });
+
+if (saved.game && saved.game.sol && !saved.game.done && saved.game.N === size && saved.game.lvl === lvl) { P = saved.game; start(); build(); draw(); }
+else fresh();
+window.__sd = { get P() { return P; }, make, put, sel: k => { sel = k; }, fresh, set: (s, l) => { size = s; lvl = l; fresh(); } };
+}
+</script>
+</body>
+</html>

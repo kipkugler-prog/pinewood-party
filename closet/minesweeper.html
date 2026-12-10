@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minesweeper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+/* Minesweeper: raised gray squares, sunken open squares and the classic number colours */
+.ms-wrap{overflow:auto;max-width:100%;margin:0 auto;-webkit-overflow-scrolling:touch}
+.ms{display:grid;gap:0;margin:0 auto;width:max-content;border:3px solid #7d8a99;border-radius:6px;background:#7d8a99;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ms button{width:var(--cs);height:var(--cs);padding:0;margin:0;border:0;display:grid;place-items:center;font:800 calc(var(--cs) * .6)/1 Nunito,system-ui,sans-serif;cursor:pointer;touch-action:manipulation;background:#b7c1cd;box-shadow:inset 2px 2px 0 #e6ebf1,inset -2px -2px 0 #7d8a99}
+.ms button.o{background:#e4e9ef;box-shadow:inset 0 0 0 .5px #b3bdc9;cursor:default}
+.ms button.boom{background:#e8402f}
+.ms button:focus-visible{outline:3px solid #2b6cff;outline-offset:-3px;position:relative;z-index:1}
+.ms svg{width:70%;height:70%;display:block}
+.n1{color:#1f5bd8}.n2{color:#1d7a46}.n3{color:#d63c2a}.n4{color:#3b2fa8}.n5{color:#8f2418}.n6{color:#14808a}.n7{color:#262b35}.n8{color:#6b7684}
+.tools{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.tools .seg{min-width:220px}
+.tools .seg button{min-height:48px;font-size:16px}
+.face{font:400 22px 'Patrick Hand',cursive}
+#over{align-items:start}#over .win{position:sticky;top:max(16px,22vh)}
+</style>
+</head>
+<body>
+<script src="qg.js"></script>
+<script>
+{
+const Q = QG.solo({ title: 'Minesweeper', mainWidth: '1000px' });
+const { $, store, seg, onSeg, press, help } = Q;
+const LV = { easy: [9, 9, 10], med: [16, 16, 40], hard: [16, 30, 99] };
+const K = 'closet-minesweeper';
+let S0 = store.get(K, {});
+let lvl = LV[S0.lvl] ? S0.lvl : 'easy', flagMode = false;
+let G = null, timer = null;
+const FLAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21V4" stroke="#262b35" stroke-width="2.4" stroke-linecap="round"/><path d="M7.5 4.5l10 4-10 4z" fill="#d63c2a" stroke="#262b35" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 21h8" stroke="#262b35" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const MINE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M5 5l14 14M19 5L5 19" stroke="#262b35" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="6.5" fill="#262b35"/><circle cx="10" cy="10" r="1.8" fill="#fff"/></svg>';
+const WRONG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21V4" stroke="#262b35" stroke-width="2.4" stroke-linecap="round"/><path d="M7.5 4.5l10 4-10 4z" fill="#d63c2a" stroke="#262b35" stroke-width="1.6"/><path d="M3 3l18 18M21 3L3 21" stroke="#c0392b" stroke-width="2.6" stroke-linecap="round"/></svg>';
+
+$('top').innerHTML = `<div class="stat"><div><small>Mines left</small><b id="left">0</b></div><div><small>Time</small><b id="time">0</b></div><div><small>Best time</small><b id="best">-</b></div></div>`;
+$('below').innerHTML = `<div class="tools"><div class="seg" id="mode"><button type="button" data-v="dig" aria-pressed="true">&#9935; Dig</button><button type="button" data-v="flag" aria-pressed="false">&#9873; Flag</button></div><button class="btn sm face" id="face" type="button" style="min-height:48px">New game</button></div>`;
+$('panel').innerHTML = `
+  <div class="row"><button class="btn primary" id="new" type="button">New game</button></div>
+  <div><span class="lbl">Level</span>${seg('lvl', [['easy', 'Easy', '9×9, 10 mines'], ['med', 'Medium', '16×16, 40'], ['hard', 'Hard', '16×30, 99']], lvl)}</div>
+  ${help(['Tap a square to dig. Your first dig is always safe.', 'A number tells how many mines touch that square, side to side or corner to corner.', 'Think you found a mine? Flag it: switch to Flag, press and hold a square, or right-click it.', 'Tap a number when all its mines are flagged to dig every square around it at once.', 'Dig every square without a mine to win. Dig a mine and the game is over.', 'Try to beat your best time on each level.'])}`;
+
+const nb = (r, c) => { const o = []; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { if (!dr && !dc) continue; const a = r + dr, b = c + dc; if (a >= 0 && a < G.R && b >= 0 && b < G.C) o.push(a * G.C + b); } return o; };
+function newGame() {
+  clearInterval(timer); timer = null;
+  let [R, C, M] = LV[lvl];
+  const wrap = $('board').clientWidth || innerWidth;
+  if (lvl === 'hard' && (wrap < 30 * 19 + 10 || (matchMedia('(pointer: coarse)').matches && wrap < 30 * 28))) [R, C] = [C, R];
+  G = { R, C, M, mine: [], open: Array(R * C).fill(false), flag: Array(R * C).fill(false), n: [], started: false, over: false, won: false, t0: 0, t: 0, boom: -1 };
+  $('over').hidden = true; build(); draw();
+}
+function plant(safe) {
+  const { R, C, M } = G, ban = new Set([safe, ...nbFor(safe)]), cells = [];
+  for (let k = 0; k < R * C; k++) if (!ban.has(k)) cells.push(k);
+  for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+  G.mine = Array(R * C).fill(false); cells.slice(0, M).forEach(k => { G.mine[k] = true; });
+  G.n = G.mine.map((_, k) => nbFor(k).filter(x => G.mine[x]).length);
+  G.started = true; G.t0 = Date.now();
+  timer = setInterval(() => { G.t = Math.floor((Date.now() - G.t0) / 1000); $('time').textContent = G.t; }, 250);
+}
+const nbFor = k => nb(Math.floor(k / G.C), k % G.C);
+function dig(k) {
+  if (G.over || G.flag[k]) return;
+  if (!G.started) plant(k);
+  if (G.open[k]) { chord(k); return; }
+  if (G.mine[k]) { lose(k); return; }
+  const stack = [k];
+  while (stack.length) {
+    const x = stack.pop(); if (G.open[x] || G.flag[x]) continue;
+    G.open[x] = true;
+    if (G.n[x] === 0) for (const y of nbFor(x)) if (!G.open[y] && !G.mine[y]) stack.push(y);
+  }
+  check();
+}
+function chord(k) {
+  if (!G.n[k]) return;
+  const around = nbFor(k), flags = around.filter(x => G.flag[x]).length;
+  if (flags !== G.n[k]) return;
+  for (const x of around) if (!G.open[x] && !G.flag[x]) { if (G.mine[x]) { lose(x); return; } }
+  for (const x of around) if (!G.open[x] && !G.flag[x]) dig(x);
+}
+function flag(k) { if (G.over || G.open[k]) return; G.flag[k] = !G.flag[k]; draw(); }
+function check() {
+  const left = G.open.filter((o, k) => !o && !G.mine[k]).length;
+  if (!left) win(); else draw();
+}
+function stop() { clearInterval(timer); timer = null; if (G.started) G.t = Math.floor((Date.now() - G.t0) / 1000); }
+function lose(k) { stop(); G.over = true; G.boom = k; draw(); setTimeout(() => end(false), 900); }
+function win() {
+  stop(); G.over = true; G.won = true; G.mine.forEach((m, k) => { if (m) G.flag[k] = true; });
+  const s = store.get(K, {}); s.best = s.best || {}; const rec = !s.best[lvl] || G.t < s.best[lvl]; if (rec) { s.best[lvl] = G.t; store.set(K, s); }
+  draw(); setTimeout(() => end(true, rec), 500);
+}
+function end(won, rec) {
+  $('wt').textContent = won ? (rec ? 'New best time!' : 'You cleared it!') : 'Boom!';
+  $('wt').style.color = won ? 'var(--good)' : 'var(--bad)';
+  $('ws').textContent = won ? `${G.t} seconds on ${({ easy: 'Easy', med: 'Medium', hard: 'Hard' })[lvl]}.` : 'You dug up a mine. Try again?';
+  $('look').textContent = 'See board'; $('again').textContent = 'New game';
+  $('over').hidden = false;
+}
+
+/* drawing */
+function cellSize() {
+  const w = Math.min($('board').clientWidth || innerWidth, 1000);
+  return Math.max(19, Math.min(42, Math.floor((w - 8) / G.C)));
+}
+function build() {
+  $('board').innerHTML = `<div class="ms-wrap"><div class="ms" id="ms" role="grid" aria-label="Minefield" style="--cs:${cellSize()}px;grid-template-columns:repeat(${G.C},var(--cs))">${Array.from({ length: G.R * G.C }, (_, k) => `<button type="button" data-k="${k}"></button>`).join('')}</div></div>`;
+}
+function draw() {
+  const btns = $('ms').children, showAll = G.over && !G.won;
+  for (let k = 0; k < btns.length; k++) {
+    const b = btns[k], o = G.open[k];
+    let cls = o ? 'o' : '', html = '', label = 'Covered';
+    if (o) { const n = G.n[k]; if (n) { cls += ' n' + n; html = n; } label = n ? String(n) : 'Empty'; }
+    else if (showAll && G.mine[k]) { cls = 'o' + (k === G.boom ? ' boom' : ''); html = G.flag[k] ? FLAG : MINE; label = 'Mine'; }
+    else if (showAll && G.flag[k]) { html = WRONG; label = 'Wrong flag'; }
+    else if (G.flag[k]) { html = FLAG; label = 'Flagged'; }
+    if (b.className !== cls) b.className = cls;
+    if (b.dataset.h !== String(html)) { b.innerHTML = html; b.dataset.h = html; }
+    b.setAttribute('aria-label', label);
+  }
+  $('left').textContent = G.M - G.flag.filter(Boolean).length;
+  $('time').textContent = G.t;
+  const best = (store.get(K, {}).best || {})[lvl]; $('best').textContent = best ? best + 's' : '-';
+  $('status').textContent = G.over ? (G.won ? 'You cleared the field!' : 'Boom! Tap New game to try again.') : !G.started ? 'Tap any square to start.' : flagMode ? 'Flag mode: tap squares to flag mines.' : '';
+}
+
+/* input: tap to dig, hold or right-click to flag */
+let hold = null, held = false;
+const cellOf = e => { const b = e.target.closest('#ms button'); return b ? +b.dataset.k : -1; };
+$('board').addEventListener('pointerdown', e => {
+  const k = cellOf(e); if (k < 0 || e.button === 2) return;
+  held = false; clearTimeout(hold);
+  hold = setTimeout(() => { held = true; if (!G.open[k]) { flag(k); try { navigator.vibrate && navigator.vibrate(30); } catch (x) {} } }, 420);
+});
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('board').addEventListener(ev, () => clearTimeout(hold));
+$('board').addEventListener('scroll', () => clearTimeout(hold), true);
+$('board').addEventListener('click', e => {
+  const k = cellOf(e); if (k < 0) return;
+  if (held) { held = false; return; }
+  if (flagMode && !G.open[k]) flag(k); else dig(k);
+});
+$('board').addEventListener('contextmenu', e => { const k = cellOf(e); if (k < 0) return; e.preventDefault(); clearTimeout(hold); if (!held) flag(k); held = false; });
+onSeg('mode', v => { flagMode = v === 'flag'; press('mode', v); draw(); });
+onSeg('lvl', v => { if (v === lvl) return; lvl = v; press('lvl', v); store.set(K, Object.assign(store.get(K, {}), { lvl })); newGame(); });
+$('new').addEventListener('click', newGame); $('face').addEventListener('click', newGame); $('again').addEventListener('click', newGame);
+let rw = innerWidth; addEventListener('resize', () => { if (Math.abs(innerWidth - rw) < 40 || !G) return; rw = innerWidth; $('ms').style.setProperty('--cs', cellSize() + 'px'); });
+
+newGame();
+window.__ms = { get G() { return G; }, dig, flag, newGame, setLvl: v => { lvl = v; newGame(); } };
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battleship</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+/* Battleship: two sheets of blue grid water, gray ships, red hits and white splashes */
+.bs{display:grid;gap:16px}
+@media(min-width:720px){.bs.two{grid-template-columns:1.55fr 1fr;align-items:start}.bs.tv{grid-template-columns:1fr 1fr}}
+.grid h3{margin:0 0 6px;font:400 24px/1.1 'Patrick Hand',cursive;display:flex;align-items:center;gap:8px}
+.grid h3 .tok{width:24px;height:24px}
+.grid h3 small{margin-left:auto;font:700 13px Nunito,sans-serif;color:var(--soft)}
+.gw{position:relative}
+.gw svg{display:block;width:100%;height:auto}
+.gw .hit{position:absolute;inset:0;display:grid}
+.gw .hit button{border:0;background:transparent;padding:0;margin:0;cursor:crosshair;touch-action:manipulation}
+.gw .hit button:disabled{cursor:default}
+.gw .hit button:focus-visible{outline:3px solid #ffd23f;outline-offset:-3px}
+.msg{margin:0 0 4px;text-align:center;font:400 26px/1.2 'Patrick Hand',cursive;min-height:31px}
+.msg.hit{color:light-dark(#c0392b,#ff8a7a)}.msg.miss{color:var(--soft)}
+.setup{display:grid;gap:12px;justify-items:center;text-align:center}
+.setup .gw{width:min(100%,420px)}
+.setup p{margin:0;color:var(--soft);font-weight:600}
+.setup .row{width:min(100%,420px)}
+.fleet{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px}
+.fleet span{font:700 12.5px Nunito,sans-serif;border-radius:999px;padding:3px 10px;background:light-dark(#eef2f7,#243041)}
+.fleet span.sunk{text-decoration:line-through;opacity:.55}
+.pop{animation:pop .45s ease-out both;transform-box:fill-box;transform-origin:center}
+@keyframes pop{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.25);opacity:1}100%{transform:scale(1)}}
+</style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="room.js"></script>
+<script src="qg.js"></script>
+<script>
+{
+const COL = ['#1f5bd8', '#d63c2a'];
+const FLEETS = { 10: [['Carrier', 5], ['Battleship', 4], ['Cruiser', 3], ['Submarine', 3], ['Destroyer', 2]], 8: [['Battleship', 4], ['Cruiser', 3], ['Submarine', 3], ['Destroyer', 2]] };
+const boat = p => `<svg viewBox="0 0 30 30"><path d="M3 17h24l-4 7H7z" fill="${COL[p]}" stroke="#1b2230" stroke-width="1.5" stroke-linejoin="round"/><rect x="10" y="11" width="9" height="6" rx="1" fill="${COL[p]}" stroke="#1b2230" stroke-width="1.5"/><path d="M14.5 11V5l5 3" fill="none" stroke="#1b2230" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const rnd = n => Math.floor(Math.random() * n);
+
+/* rules */
+function fleet(N) {
+  for (let tries = 0; tries < 400; tries++) {
+    const used = new Set(), near = new Set(), out = []; let ok = true;
+    for (const [n, len] of FLEETS[N]) {
+      let placed = false;
+      for (let t = 0; t < 200 && !placed; t++) {
+        const h = Math.random() < .5, r = rnd(h ? N : N - len + 1), c = rnd(h ? N - len + 1 : N);
+        const cells = Array.from({ length: len }, (_, i) => h ? r * N + c + i : (r + i) * N + c);
+        if (cells.some(k => used.has(k) || (tries < 300 && near.has(k)))) continue;
+        cells.forEach(k => { used.add(k); const rr = Math.floor(k / N), cc = k % N; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const a = rr + dr, b = cc + dc; if (a >= 0 && a < N && b >= 0 && b < N) near.add(a * N + b); } });
+        out.push({ n, len, cells, sunk: false }); placed = true;
+      }
+      if (!placed) { ok = false; break; }
+    }
+    if (ok) return out;
+  }
+  return [];
+}
+const shipAt = (S, p, k) => S.ships[p].find(sh => sh.cells.includes(k));
+
+/* the computer shoots at Player 1's board (seat 0) */
+function ai(S, lvl) {
+  const N = S.N, shots = S.shots[S.turn], tgt = 1 - S.turn, open = [];
+  for (let k = 0; k < N * N; k++) if (!shots[k]) open.push(k);
+  if (lvl === 'easy') return { m: open[rnd(open.length)] };
+  const sunkCells = new Set(S.ships[tgt].filter(s => s.sunk).flatMap(s => s.cells));
+  const hits = []; for (let k = 0; k < N * N; k++) if (shots[k] === 2 && !sunkCells.has(k)) hits.push(k);
+  const nb = k => { const r = Math.floor(k / N), c = k % N, o = []; if (r > 0) o.push(k - N); if (r < N - 1) o.push(k + N); if (c > 0) o.push(k - 1); if (c < N - 1) o.push(k + 1); return o; };
+  if (lvl === 'med') {
+    if (hits.length) {
+      if (hits.length > 1) {
+        const sameRow = hits.every(k => Math.floor(k / N) === Math.floor(hits[0] / N)), sameCol = hits.every(k => k % N === hits[0] % N);
+        const line = []; for (const k of hits) for (const x of nb(k)) if (!shots[x] && ((sameRow && Math.floor(x / N) === Math.floor(k / N)) || (sameCol && x % N === k % N))) line.push(x);
+        if (line.length) return { m: line[rnd(line.length)] };
+      }
+      const cand = [...new Set(hits.flatMap(nb))].filter(x => !shots[x]);
+      if (cand.length) return { m: cand[rnd(cand.length)] };
+    }
+    const par = open.filter(k => (Math.floor(k / N) + k % N) % 2 === 0);
+    const pool = par.length ? par : open; return { m: pool[rnd(pool.length)] };
+  }
+  /* hard: count every way the ships still afloat could lie, and shoot the busiest square */
+  const left = S.ships[tgt].filter(s => !s.sunk).map(s => s.len), heat = new Float64Array(N * N);
+  for (const len of left) for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const h of [true, false]) {
+    if (h ? c + len > N : r + len > N) continue;
+    let bad = false, cover = 0; const cells = [];
+    for (let i = 0; i < len; i++) { const k = h ? r * N + c + i : (r + i) * N + c; if (shots[k] === 1 || sunkCells.has(k)) { bad = true; break; } if (shots[k] === 2) cover++; cells.push(k); }
+    if (bad || (hits.length && !cover)) continue;
+    const w = hits.length ? 1 + cover * 25 : 1;
+    for (const k of cells) if (!shots[k]) heat[k] += w;
+  }
+  let best = -1, ks = [];
+  for (const k of open) { if (heat[k] > best) { best = heat[k]; ks = [k]; } else if (heat[k] === best) ks.push(k); }
+  return { m: ks[rnd(ks.length)] };
+}
+
+/* drawing */
+function gridSVG(S, owner, shooter, showShips, fresh) {
+  const N = S.N, U = 40, V = N * U, shots = S.shots[shooter];
+  let g = `<rect width="${V}" height="${V}" rx="8" fill="#cfe6fb"/>`;
+  for (let i = 1; i < N; i++) g += `<path d="M${i * U} 0V${V}M0 ${i * U}H${V}" stroke="#9cc7ef" stroke-width="1.5"/>`;
+  for (const sh of S.ships[owner]) {
+    if (!showShips && !sh.sunk) continue;
+    const a = Math.min(...sh.cells), z = Math.max(...sh.cells), r0 = Math.floor(a / N), c0 = a % N, r1 = Math.floor(z / N), c1 = z % N;
+    const x = c0 * U + 5, y = r0 * U + 5, w = (c1 - c0 + 1) * U - 10, h = (r1 - r0 + 1) * U - 10;
+    g += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="15" fill="${sh.sunk ? '#56606f' : '#8a95a5'}" stroke="${sh.sunk ? '#c0392b' : '#4d5766'}" stroke-width="${sh.sunk ? 4 : 2.5}"/>`;
+    for (const k of sh.cells) g += `<circle cx="${(k % N) * U + 20}" cy="${Math.floor(k / N) * U + 20}" r="4" fill="#4d5766" opacity=".55"/>`;
+  }
+  for (let k = 0; k < N * N; k++) {
+    const v = shots[k]; if (!v) continue;
+    const x = (k % N) * U + 20, y = Math.floor(k / N) * U + 20, pop = fresh === k ? ' class="pop"' : '';
+    g += v === 2 ? `<g${pop}><circle cx="${x}" cy="${y}" r="14" fill="#e8402f" stroke="#fff" stroke-width="2.5"/><path d="M${x - 7} ${y - 7}l14 14M${x + 7} ${y - 7}l-14 14" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></g>`
+      : `<g${pop}><circle cx="${x}" cy="${y}" r="9" fill="#fff" stroke="#7fb3e6" stroke-width="3"/></g>`;
+  }
+  return `<svg viewBox="-2 -2 ${V + 4} ${V + 4}" aria-hidden="true">${g}</svg>`;
+}
+function gridBox(S, title, p, owner, shooter, showShips, click, fresh, ctx, note) {
+  const N = S.N;
+  const btns = click ? `<div class="hit" style="grid-template-columns:repeat(${N},1fr);inset:${2 / (N * 40 + 4) * 100}%">${Array.from({ length: N * N }, (_, k) => `<button type="button" data-k="${k}" ${S.shots[shooter][k] ? 'disabled' : ''} aria-label="${'ABCDEFGHIJ'[Math.floor(k / N)]}${k % N + 1}"></button>`).join('')}</div>` : '';
+  const left = S.ships[owner].filter(s => !s.sunk).length;
+  return `<div class="grid"><h3><span class="tok">${ctx.tok(p)}</span>${title}<small>${note || left + ' of ' + S.ships[owner].length + ' afloat'}</small></h3><div class="gw">${gridSVG(S, owner, shooter, showShips, fresh)}${btns}</div><div class="fleet">${S.ships[owner].map(s => `<span class="${s.sunk ? 'sunk' : ''}">${s.n} ${s.len}</span>`).join('')}</div></div>`;
+}
+function render(S, V, anim, ctx) {
+  const el = ctx.board, me = V.seat, they = me >= 0 ? 1 - me : -1, nm = ctx.nameOf;
+  const fresh = anim && S.last ? S.last.c : -1, who = S.last ? (me >= 0 && S.last.p === me ? 'You' : nm(S.last.p)) : '', msg = S.last ? `<p class="msg ${S.last.hit ? 'hit' : 'miss'}">${ctx.esc(who)} fired at ${ctx.esc(S.last.text)}</p>` : '<p class="msg"></p>';
+  let h = '';
+  if (S.phase === 'setup') {
+    if (me >= 0 && !S.ready[me]) {
+      h = `<div class="setup"><p>${ctx.mode === 'cpu' || ctx.phones ? 'Place your fleet' : nm(me) + ', place your fleet'}. Tap Shuffle until you like it, then tap Ready.</p>
+        <div class="gw">${gridSVG(S, me, they, true, -1)}</div>
+        <div class="row"><button class="btn" type="button" data-act="shuffle">Shuffle ships</button><button class="btn primary" type="button" data-act="ready">Ready!</button></div></div>`;
+    } else if (me >= 0) {
+      h = `<div class="setup"><p>Your fleet is ready. Waiting for ${ctx.esc(nm(they))} to place theirs…</p><div class="gw">${gridSVG(S, me, they, true, -1)}</div></div>`;
+    } else {
+      h = `<div class="setup"><p>Both players are placing their ships on their phones.</p><p>${[0, 1].map(p => `${ctx.esc(nm(p))}: ${S.ready[p] ? 'ready' : 'still placing'}`).join(' · ')}</p></div>`;
+    }
+  } else if (me >= 0) {
+    const reveal = S.over;
+    h = msg + `<div class="bs two">${gridBox(S, 'Enemy waters', they, they, me, reveal, V.canMove, S.last && S.last.p === me ? fresh : -1, ctx)}${gridBox(S, 'Your fleet', me, me, they, true, false, S.last && S.last.p === they ? fresh : -1, ctx)}</div>`;
+  } else {
+    h = msg + `<div class="bs tv">${[0, 1].map(p => gridBox(S, `${ctx.esc(nm(p))}'s shots`, p, 1 - p, p, S.over, false, S.last && S.last.p === p ? fresh : -1, ctx, `${S.ships[1 - p].filter(s => s.sunk).length} sunk`)).join('')}</div>`;
+  }
+  el.innerHTML = h;
+  el.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => ctx.act(b.dataset.act)));
+  el.querySelectorAll('.hit button').forEach(b => b.addEventListener('click', () => ctx.move(+b.dataset.k)));
+}
+
+QG.duel({
+  key: 'battleship', app: 'ships', page: 'battleship.html', title: 'Battleship', mainWidth: '760px',
+  names: ['Player 1', 'Player 2'], seatWord: ['Blue', 'Red'], ties: false, privacy: true, noUndo: true,
+  token: p => boat(p), color: p => COL[p], ink: p => ['light-dark(#1f5bd8,#74a8ff)', 'light-dark(#c0392b,#ff8a7a)'][p],
+  defaultMode: 'cpu',
+  options: [{ key: 'size', label: 'Ocean', def: '10', items: [['10', '10×10', '5 ships'], ['8', '8×8', '4 ships, quicker']] }],
+  help: ['Each player hides a fleet of ships on their own grid. Tap Shuffle to move them around, then Ready.', 'Take turns calling a shot on the enemy\'s grid. Red means hit, white means miss.', 'When every square of a ship is hit, it sinks.', 'Sink the whole enemy fleet to win.', 'With 2 players on one device, pass it over when it says to, and no peeking!', 'On phones, each player sees their own fleet. The TV shows everyone\'s shots.'],
+  newState(opts, starter, ctx) {
+    const N = +opts.size === 8 ? 8 : 10;
+    const S = { N, phase: 'setup', ready: [false, ctx.mode === 'cpu' && !ctx.phones], ships: [fleet(N), fleet(N)], shots: [Array(N * N).fill(0), Array(N * N).fill(0)], turn: 0, first: starter, over: false, winner: null, last: null };
+    return S;
+  },
+  canMove: S => S.phase === 'play',
+  act(S, seat, a) {
+    if (S.phase !== 'setup' || seat < 0 || S.ready[seat]) return null;
+    if (a === 'shuffle') { S.ships[seat] = fleet(S.N); return S; }
+    if (a === 'ready') {
+      S.ready[seat] = true;
+      if (S.ready[0] && S.ready[1]) { S.phase = 'play'; S.turn = S.first; } else S.turn = 1 - seat;
+      return S;
+    }
+    return null;
+  },
+  apply(S, k) {
+    if (S.over || S.phase !== 'play' || typeof k !== 'number' || k < 0 || k >= S.N * S.N || S.shots[S.turn][k]) return null;
+    const tgt = 1 - S.turn, sh = shipAt(S, tgt, k);
+    S.shots[S.turn][k] = sh ? 2 : 1;
+    let text = sh ? 'Hit!' : 'Miss.';
+    if (sh && sh.cells.every(x => S.shots[S.turn][x] === 2)) { sh.sunk = true; text = `Hit! Sank the ${sh.n}!`; }
+    S.last = { p: S.turn, c: k, hit: !!sh, text: `${'ABCDEFGHIJ'[Math.floor(k / S.N)]}${k % S.N + 1}: ${text}` };
+    if (S.ships[tgt].every(s => s.sunk)) { S.over = true; S.winner = S.turn; }
+    else S.turn = tgt;
+    return S;
+  },
+  curtainNote(S, ctx) { return S.last ? `${ctx.nameOf(S.last.p)} fired at ${S.last.text}` : ''; },
+  status(S, V, ctx) {
+    if (S.phase === 'setup') return V.seat >= 0 && !S.ready[V.seat] ? 'Place your ships' : 'Getting the fleets ready…';
+    return '';
+  },
+  ai, render, endDelay: 1400, cpuDelay: 750
+});
+}
+</script>
+</body>
+</html>

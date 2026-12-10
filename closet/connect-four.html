@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect Four</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+/* Connect Four: the blue plastic stand-up board with red and yellow discs, on the Quick games graph paper */
+.c4{position:relative;width:100%;touch-action:manipulation}
+.c4 svg{display:block;width:100%;height:auto}
+.c4 .cols{position:absolute;left:0;right:0;bottom:0;display:grid}
+.c4 .col{border:0;background:transparent;padding:0;margin:0;cursor:pointer;border-radius:10px}
+.c4 .col:disabled{cursor:default}
+.c4 .col:focus-visible{outline:3px solid #1f5bd8;outline-offset:-4px}
+.drop{animation:drop var(--t,.4s) cubic-bezier(.5,0,1,1) both}
+@keyframes drop{0%{transform:translateY(var(--d))}75%{transform:translateY(0)}88%{transform:translateY(-14px)}100%{transform:translateY(0)}}
+.ring{fill:none;stroke:#fff;stroke-width:7;stroke-dasharray:6 7;animation:spin 3s linear infinite;transform-box:fill-box;transform-origin:center}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ghost{opacity:.45}
+</style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="room.js"></script>
+<script src="qg.js"></script>
+<script>
+{
+const COL = ['#d63c2a', '#f2b705'], RIM = ['#a52a1d', '#c99200'];
+const SIZES = { '6x5': [6, 5], '7x6': [7, 6], '9x7': [9, 7] };
+const disc = (p, r = 12) => `<svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="${r}" fill="${COL[p]}" stroke="${RIM[p]}" stroke-width="2.5"/><circle cx="15" cy="15" r="${r - 5}" fill="none" stroke="${RIM[p]}" stroke-width="1.5" opacity=".6"/></svg>`;
+
+/* rules */
+function dropRow(S, c) { for (let r = S.H - 1; r >= 0; r--) if (S.b[r * S.W + c] < 0) return r; return -1; }
+function lineAt(b, W, H, r, c) {
+  const p = b[r * W + c];
+  for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    const L = [[r, c]];
+    for (const s of [1, -1]) { let rr = r + dr * s, cc = c + dc * s; while (rr >= 0 && rr < H && cc >= 0 && cc < W && b[rr * W + cc] === p) { L.push([rr, cc]); rr += dr * s; cc += dc * s; } }
+    if (L.length >= 4) return L.map(([a, b2]) => a * W + b2);
+  }
+  return null;
+}
+
+/* the computer */
+const TO = {};
+function order(W) { const m = (W - 1) / 2; return [...Array(W).keys()].sort((a, b) => Math.abs(a - m) - Math.abs(b - m) || Math.random() - .5); }
+function wins(S, c, p) { const r = dropRow(S, c); if (r < 0) return false; S.b[r * S.W + c] = p; const w = lineAt(S.b, S.W, S.H, r, c); S.b[r * S.W + c] = -1; return !!w; }
+function evalB(S, p) {
+  const { b, W, H } = S; let s = 0; const mid = (W - 1) / 2;
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { const v = b[r * W + c]; if (v >= 0) s += (v === p ? 1 : -1) * (3 - Math.min(3, Math.abs(c - mid))); }
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    const er = r + dr * 3, ec = c + dc * 3; if (er < 0 || er >= H || ec < 0 || ec >= W) continue;
+    let m = 0, o = 0; for (let i = 0; i < 4; i++) { const v = b[(r + dr * i) * W + c + dc * i]; if (v === p) m++; else if (v >= 0) o++; }
+    if (m && o) continue;
+    if (m === 3) s += 6; else if (m === 2) s += 2; else if (o === 3) s -= 7; else if (o === 2) s -= 2;
+  }
+  return s;
+}
+function negamax(S, p, depth, alpha, beta, ply, dl, cols) {
+  if (performance.now() > dl) throw TO;
+  const moves = cols.filter(c => S.b[c] < 0);
+  if (!moves.length) return 0;
+  for (const c of moves) if (wins(S, c, p)) return 1e6 - ply;
+  if (depth <= 0) return evalB(S, p);
+  let best = -Infinity;
+  for (const c of moves) {
+    const r = dropRow(S, c); S.b[r * S.W + c] = p;
+    const v = -negamax(S, 1 - p, depth - 1, -beta, -alpha, ply + 1, dl, cols);
+    S.b[r * S.W + c] = -1;
+    if (v > best) best = v; if (v > alpha) alpha = v; if (alpha >= beta) break;
+  }
+  return best;
+}
+function think(S, me, maxDepth, ms, noise) {
+  const cols = order(S.W), dl = performance.now() + ms;
+  let moves = cols.filter(c => S.b[c] < 0), bestC = moves[0];
+  for (let d = 1; d <= maxDepth; d++) {
+    try {
+      let alpha = -Infinity, bc = moves[0]; const sc = new Map();
+      for (const c of moves) {
+        const r = dropRow(S, c); S.b[r * S.W + c] = me;
+        const v = lineAt(S.b, S.W, S.H, r, c) ? 1e6 : -negamax(S, 1 - me, d - 1, -Infinity, noise ? Infinity : -alpha, 1, dl, cols);
+        S.b[r * S.W + c] = -1;
+        const vv = v + (noise ? (Math.random() - .5) * noise : 0);
+        sc.set(c, vv); if (vv > alpha) { alpha = vv; bc = c; }
+      }
+      bestC = bc; moves = moves.slice().sort((a, b) => sc.get(b) - sc.get(a));
+      if (Math.abs(alpha) > 5e5) break;
+    } catch (e) { if (e !== TO) throw e; break; }
+  }
+  return bestC;
+}
+function ai(S, lvl) {
+  const me = S.turn, open = order(S.W).filter(c => S.b[c] < 0);
+  const win = open.filter(c => wins(S, c, me)), block = open.filter(c => wins(S, c, 1 - me));
+  if (lvl === 'easy') {
+    if (win.length && Math.random() < .75) return { m: win[0] };
+    if (block.length && Math.random() < .5) return { m: block[0] };
+    const w = open.map(c => [c, Math.random() * (1 + 3 - Math.min(3, Math.abs(c - (S.W - 1) / 2)))]);
+    return { m: w.sort((a, b) => b[1] - a[1])[0][0] };
+  }
+  if (win.length) return { m: win[0] };
+  if (block.length) return { m: block[0] };
+  return lvl === 'hard' ? { m: think(S, me, 14, 650, 0) } : { m: think(S, me, 3, 300, 9) };
+}
+
+/* drawing */
+let hover = -1;
+function render(S, V, anim, ctx) {
+  const { W, H } = S, U = 100, top = U, vbW = W * U + 20, vbH = (H + 1) * U + 20;
+  const el = ctx.board;
+  if (!el.firstChild || el.dataset.size !== W + 'x' + H) {
+    el.dataset.size = W + 'x' + H;
+    el.innerHTML = `<div class="c4"><svg viewBox="0 0 ${vbW} ${vbH}" aria-hidden="true"><defs><mask id="holes"><rect x="0" y="${top}" width="${vbW}" height="${vbH - top}" fill="#fff"/>${Array.from({ length: W * H }, (_, k) => `<circle cx="${10 + (k % W) * U + 50}" cy="${top + 10 + Math.floor(k / W) * U + 50}" r="38" fill="#000"/>`).join('')}</mask></defs><g id="hov"></g><g id="discs"></g><rect x="0" y="${top}" width="${vbW}" height="${vbH - top}" rx="22" fill="#1f5bd8" mask="url(#holes)"/><rect x="6" y="${top + 6}" width="${vbW - 12}" height="${vbH - top - 12}" rx="18" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="4" mask="url(#holes)"/><g id="rings"></g></svg><div class="cols" style="grid-template-columns:repeat(${W},1fr);top:0;padding:0 ${10 / vbW * 100}%"></div></div>`;
+    const cols = el.querySelector('.cols');
+    cols.innerHTML = Array.from({ length: W }, (_, c) => `<button class="col" type="button" data-c="${c}" aria-label="Drop a disc in column ${c + 1}"></button>`).join('');
+    cols.addEventListener('click', e => { const b = e.target.closest('.col'); if (b) { hover = -1; ctx.move(+b.dataset.c); } });
+    cols.addEventListener('pointerover', e => { const b = e.target.closest('.col'); if (!b || e.pointerType !== 'mouse') return; hover = +b.dataset.c; ctx.redraw(); });
+    cols.addEventListener('pointerleave', () => { hover = -1; ctx.redraw(); });
+  }
+  const cx = c => 10 + c * U + 50, cy = r => top + 10 + r * U + 50;
+  let d = '';
+  for (let k = 0; k < W * H; k++) {
+    const p = S.b[k]; if (p < 0) continue;
+    const r = Math.floor(k / W), c = k % W, drop = anim && k === S.last;
+    d += `<g${drop ? ` class="drop" style="--d:${-(r + 1) * U}px;--t:${.22 + r * .05}s"` : ''}><circle cx="${cx(c)}" cy="${cy(r)}" r="44" fill="${COL[p]}"/><circle cx="${cx(c)}" cy="${cy(r)}" r="31" fill="none" stroke="${RIM[p]}" stroke-width="5" opacity=".55"/></g>`;
+  }
+  el.querySelector('#discs').innerHTML = d;
+  el.querySelector('#rings').innerHTML = S.over && S.line ? S.line.map(k => `<circle class="ring" cx="${cx(k % W)}" cy="${cy(Math.floor(k / W))}" r="30"/>`).join('') : '';
+  const hc = hover >= 0 && S.b[hover] < 0 ? hover : Math.floor(W / 2);
+  el.querySelector('#hov').innerHTML = V.canMove ? `<circle class="ghost" cx="${cx(hc)}" cy="${top / 2 + 4}" r="42" fill="${COL[S.turn]}"${hover < 0 ? ' opacity=".55"' : ''}/>` : '';
+  el.querySelectorAll('.col').forEach((b, c) => { b.disabled = !V.canMove || S.b[c] >= 0; });
+  el.querySelector('.cols').style.top = '0';
+}
+
+QG.duel({
+  key: 'connect-four', app: 'c4', page: 'connect-four.html', title: 'Connect Four',
+  names: ['Player 1', 'Player 2'], seatWord: ['Red', 'Yellow'],
+  token: p => disc(p), color: p => COL[p], ink: p => ['light-dark(#c0392b,#ff8a7a)', 'light-dark(#a37800,#ffd34d)'][p],
+  options: [{ key: 'size', label: 'Board', def: '7x6', items: [['6x5', '6×5', 'small'], ['7x6', '7×6', 'classic'], ['9x7', '9×7', 'big']] }],
+  help: ['Take turns dropping a disc into a column. It falls to the lowest open spot.', 'Get four of your color in a row: across, up and down, or on a slant.', 'If the board fills up with no four in a row, it\'s a tie.', 'Who goes first switches every game.', 'Watch out for the Hard computer. It looks many moves ahead.'],
+  newState(opts, starter) { const [W, H] = SIZES[opts.size] || SIZES['7x6']; return { W, H, b: Array(W * H).fill(-1), turn: starter, over: false, winner: null, last: -1, line: null }; },
+  apply(S, c) {
+    if (S.over || typeof c !== 'number' || c < 0 || c >= S.W) return null;
+    const r = dropRow(S, c); if (r < 0) return null;
+    const k = r * S.W + c; S.b[k] = S.turn; S.last = k;
+    const L = lineAt(S.b, S.W, S.H, r, c);
+    if (L) { S.over = true; S.winner = S.turn; S.line = L; }
+    else if (S.b.every(v => v >= 0)) { S.over = true; S.winner = -1; }
+    else S.turn = 1 - S.turn;
+    return S;
+  },
+  ai, render, endDelay: 1300
+});
+}
+</script>
+</body>
+</html>

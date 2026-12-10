@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mancala</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+/* Mancala: a carved wooden board with glass stones, on the Quick games graph paper */
+.mc{position:relative;width:100%}
+.mc svg{display:block;width:100%;height:auto}
+.mc .pits{position:absolute;inset:0;pointer-events:none}
+.mc .pits button{position:absolute;pointer-events:auto;border:0;background:transparent;padding:0;margin:0;cursor:pointer;border-radius:16px;touch-action:manipulation}
+.mc .pits button:disabled{cursor:default;pointer-events:none}
+.mc .pits button:focus-visible{outline:3px solid #ffd23f;outline-offset:-3px}
+.cnt{font:700 34px Nunito,system-ui,sans-serif;fill:#fff3dc;text-anchor:middle}
+.scnt{font:400 64px 'Patrick Hand',cursive;fill:#fff;text-anchor:middle;stroke:#4a2c12;stroke-width:10px;paint-order:stroke;stroke-linejoin:round}
+.can{fill:none;stroke:#ffd23f;stroke-width:5;stroke-dasharray:9 7}
+.drop{fill:none;stroke:#fff;stroke-width:6;animation:drop .35s ease-out both}
+@keyframes drop{from{opacity:1}to{opacity:0}}
+.grab{fill:#ffd23f;opacity:.35}
+</style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="room.js"></script>
+<script src="qg.js"></script>
+<script>
+{
+const COL = ['#1f5bd8', '#e0761b'];
+const GLASS = ['#3f88c5', '#e94f37', '#f6ae2d', '#44af69', '#9b5de5', '#f15bb5', '#18b7c9', '#f4f1de'];
+const pitTok = p => `<svg viewBox="0 0 30 30"><ellipse cx="15" cy="15" rx="13" ry="10" fill="#7a4a22" stroke="${COL[p]}" stroke-width="3"/><circle cx="11" cy="14" r="3.2" fill="#e94f37"/><circle cx="17.5" cy="12.5" r="3.2" fill="#f6ae2d"/><circle cx="15" cy="18.5" r="3.2" fill="#3f88c5"/></svg>`;
+
+/* rules. Pits 0-5 and store 6 belong to the first player; pits 7-12 and store 13 to the second.
+   Stones travel counterclockwise: up the index numbers, wrapping around, skipping the other store. */
+const STORE = [6, 13];
+const side = p => p ? [7, 8, 9, 10, 11, 12] : [0, 1, 2, 3, 4, 5];
+const owns = (p, k) => p ? k >= 7 && k <= 12 : k >= 0 && k <= 5;
+function sow(b, p, i) {
+  let n = b[i], k = i; b[i] = 0;
+  const path = [], skip = STORE[1 - p];
+  while (n > 0) { k = (k + 1) % 14; if (k === skip) continue; b[k]++; n--; path.push(k); }
+  const extra = k === STORE[p];
+  let cap = null;
+  if (!extra && owns(p, k) && b[k] === 1 && b[12 - k] > 0) { const got = b[12 - k] + 1; cap = { pit: k, opp: 12 - k, n: got }; b[STORE[p]] += got; b[k] = 0; b[12 - k] = 0; }
+  let sweep = null;
+  const s0 = side(0).reduce((a, x) => a + b[x], 0), s1 = side(1).reduce((a, x) => a + b[x], 0);
+  if (!s0 || !s1) { sweep = [s0, s1]; b[6] += s0; b[13] += s1; for (let x = 0; x < 14; x++) if (x !== 6 && x !== 13) b[x] = 0; }
+  return { path, extra, cap, sweep, last: k };
+}
+const moves = (b, p) => side(p).filter(i => b[i] > 0);
+
+/* the computer */
+const TO = {};
+function score(b, me) { const d = b[STORE[me]] - b[STORE[1 - me]]; return d + .25 * (side(me).reduce((a, x) => a + b[x], 0) - side(1 - me).reduce((a, x) => a + b[x], 0)); }
+function order(b, p, M) { return M.slice().sort((x, y) => ((x + b[x]) % 13 === STORE[p] % 13 ? -1 : 0) - ((y + b[y]) % 13 === STORE[p] % 13 ? -1 : 0)); }
+function search(b, turn, me, depth, alpha, beta, dl) {
+  if (performance.now() > dl) throw TO;
+  const M = moves(b, turn);
+  if (!M.length) { const d = b[STORE[me]] - b[STORE[1 - me]]; return Math.sign(d) * 1e5 + d; }
+  if (depth <= 0) return score(b, me);
+  const max = turn === me; let best = max ? -Infinity : Infinity;
+  for (const i of order(b, turn, M)) {
+    const nb = b.slice(), r = sow(nb, turn, i);
+    const v = search(nb, r.extra ? turn : 1 - turn, me, depth - 1, alpha, beta, dl);
+    if (max) { if (v > best) best = v; if (v > alpha) alpha = v; } else { if (v < best) best = v; if (v < beta) beta = v; }
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+function think(S, maxDepth, ms, noise) {
+  const me = S.turn, dl = performance.now() + ms;
+  let M = moves(S.b, me).sort(() => Math.random() - .5), best = M[0];
+  if (M.length === 1) return best;
+  for (let d = 1; d <= maxDepth; d++) {
+    try {
+      const sc = new Map(); let top = -Infinity, bm = M[0];
+      for (const i of M) {
+        const nb = S.b.slice(), r = sow(nb, me, i);
+        let v = search(nb, r.extra ? me : 1 - me, me, d - 1, -Infinity, Infinity, dl);
+        if (noise) v += (Math.random() - .5) * noise;
+        sc.set(i, v); if (v > top) { top = v; bm = i; }
+      }
+      best = bm; M = M.slice().sort((x, y) => sc.get(y) - sc.get(x));
+      if (Math.abs(top) > 5e4) break;
+    } catch (e) { if (e !== TO) throw e; break; }
+  }
+  return best;
+}
+function ai(S, lvl) {
+  const M = moves(S.b, S.turn);
+  if (lvl === 'easy') {
+    const again = M.filter(i => { const nb = S.b.slice(); return sow(nb, S.turn, i).extra; });
+    return { m: again.length && Math.random() < .5 ? again[0] : M[Math.floor(Math.random() * M.length)] };
+  }
+  return { m: lvl === 'hard' ? think(S, 30, 700, 0) : think(S, 3, 300, 6) };
+}
+
+/* drawing: the board is 1000 wide by 440 tall */
+const PX = j => 150 + 58.33 + j * 116.67, ROWY = [310, 130];
+function pos(k, flip) {
+  /* where pit k sits on screen. The viewer's own row runs along the bottom, left to right, toward their store on the right. */
+  const me = flip ? 1 : 0;
+  if (k === STORE[me]) return { x: 925, y: 220, store: true };
+  if (k === STORE[1 - me]) return { x: 75, y: 220, store: true };
+  if (owns(me, k)) return { x: PX(k - (me ? 7 : 0)), y: ROWY[0] };
+  return { x: PX(5 - (k - (me ? 0 : 7))), y: ROWY[1] };
+}
+function stones(k, n, x, y, store) {
+  let g = '';
+  const draw = Math.min(n, store ? 56 : 22);
+  for (let j = 0; j < draw; j++) {
+    let sx, sy;
+    if (store) { const row = Math.floor(j / 4), col = j % 4; sx = x - 33 + col * 22 + (row % 2 ? 6 : -2); sy = y + 140 - row * 20; }
+    else { const fit = Math.max(n, 7), r = 36 * Math.sqrt((j + .5) / fit), a = j * 2.39996 + k; sx = x + r * Math.cos(a); sy = y + r * Math.sin(a); }
+    const c = GLASS[(k * 7 + j * 3) % GLASS.length];
+    g += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="11" fill="${c}" stroke="#00000040" stroke-width="2"/><circle cx="${(sx - 3.5).toFixed(1)}" cy="${(sy - 4).toFixed(1)}" r="3.2" fill="#fff" opacity=".6"/>`;
+  }
+  return g;
+}
+let animT = null;
+function render(S, V, anim, ctx) {
+  const el = ctx.board, flip = ctx.phones && V.seat === 1;
+  if (!el.firstChild) {
+    el.innerHTML = `<div class="mc"><svg viewBox="0 0 1000 440" aria-hidden="true"><defs><radialGradient id="hole" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#5a3517"/><stop offset="1" stop-color="#3d220c"/></radialGradient><linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9783f"/><stop offset="1" stop-color="#8f5626"/></linearGradient></defs>
+      <rect x="0" y="0" width="1000" height="440" rx="70" fill="url(#wood)"/><rect x="8" y="8" width="984" height="424" rx="64" fill="none" stroke="#ffffff30" stroke-width="4"/>
+      <g id="tint"></g><g id="holes"></g><g id="marks"></g><g id="st"></g><g id="lbl"></g></svg><div class="pits"></div></div>`;
+    el.querySelector('.pits').innerHTML = Array.from({ length: 14 }, (_, k) => k === 6 || k === 13 ? '' : `<button type="button" data-k="${k}"></button>`).join('');
+    el.querySelector('.pits').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !animT) ctx.move(+b.dataset.k); });
+  }
+  const svg = el.querySelector('svg');
+  const me = flip ? 1 : 0;
+  svg.querySelector('#tint').innerHTML = [0, 1].map(r => `<rect x="150" y="${ROWY[r] - 78}" width="700" height="156" rx="40" fill="${COL[r ? 1 - me : me]}" opacity=".2"/>`).join('');
+  let holes = '';
+  for (let k = 0; k < 14; k++) {
+    const P = pos(k, flip);
+    holes += P.store ? `<rect x="${P.x - 52}" y="45" width="104" height="350" rx="52" fill="url(#hole)" stroke="${COL[k === 6 ? 0 : 1]}" stroke-width="6"/>` : `<circle cx="${P.x}" cy="${P.y}" r="50" fill="url(#hole)"/>`;
+  }
+  svg.querySelector('#holes').innerHTML = holes;
+  el.querySelectorAll('.pits button').forEach(b => {
+    const k = +b.dataset.k, P = pos(k, flip);
+    b.style.left = (P.x - 58) / 10 + '%'; b.style.width = '11.67%';
+    b.style.top = (P.y - 90) / 4.4 + '%'; b.style.height = 180 / 4.4 + '%';
+  });
+  clearTimeout(animT); animT = null;
+  const L = S.last;
+  if (anim && L && L.prev) {
+    const b = L.prev.slice(); b[L.from] = 0;
+    const step = Math.max(60, Math.min(160, 1100 / L.path.length));
+    let k = 0;
+    paint(b, S, V, ctx, flip, { grab: L.from, busy: true });
+    const tick = () => {
+      if (k < L.path.length) { b[L.path[k]]++; paint(b, S, V, ctx, flip, { drop: L.path[k], busy: true }); k++; animT = setTimeout(tick, step); }
+      else { animT = null; paint(S.b, S, V, ctx, flip, { cap: L.cap }); }
+    };
+    animT = setTimeout(tick, step);
+  } else paint(S.b, S, V, ctx, flip, {});
+}
+function paint(b, S, V, ctx, flip, o) {
+  const svg = ctx.board.querySelector('svg'), mine = !o.busy && V.canMove ? moves(S.b, S.turn) : [];
+  let st = '', lbl = '', mk = '';
+  for (let k = 0; k < 14; k++) {
+    const P = pos(k, flip);
+    st += stones(k, b[k], P.x, P.store ? 220 : P.y, P.store);
+    if (P.store) lbl += `<text class="scnt" x="${P.x}" y="110">${b[k]}</text>`;
+    else lbl += `<text class="cnt" x="${P.x}" y="${P.y > 220 ? 412 : 52}">${b[k]}</text>`;
+    if (mine.includes(k)) mk += `<circle class="can" cx="${P.x}" cy="${P.y}" r="58"/>`;
+    if (o.grab === k) mk += `<circle class="grab" cx="${P.x}" cy="${P.y}" r="56"/>`;
+    if (o.drop === k) mk += P.store ? `<rect class="drop" x="${P.x - 58}" y="39" width="116" height="362" rx="58"/>` : `<circle class="drop" cx="${P.x}" cy="${P.y}" r="56"/>`;
+  }
+  if (o.cap) for (const k of [o.cap.pit, o.cap.opp]) { const P = pos(k, flip); mk += `<circle class="drop" cx="${P.x}" cy="${P.y}" r="56" style="stroke:#ffd23f;animation-duration:.9s"/>`; }
+  svg.querySelector('#st').innerHTML = st; svg.querySelector('#lbl').innerHTML = lbl; svg.querySelector('#marks').innerHTML = mk;
+  ctx.board.querySelectorAll('.pits button').forEach(bt => {
+    const k = +bt.dataset.k; bt.disabled = !mine.includes(k);
+    bt.setAttribute('aria-label', `${owns(S.turn, k) ? 'Your' : 'Their'} pit with ${b[k]} stone${b[k] === 1 ? '' : 's'}`);
+  });
+}
+
+QG.duel({
+  key: 'mancala', app: 'mancala', page: 'mancala.html', title: 'Mancala',
+  names: ['Player 1', 'Player 2'], seatWord: ['Blue', 'Orange'],
+  token: p => pitTok(p), color: p => COL[p], ink: p => ['light-dark(#1f5bd8,#74a8ff)', 'light-dark(#b35a10,#ffad66)'][p],
+  options: [{ key: 'stones', label: 'Stones in each pit', def: '4', items: [['3', '3', 'quick'], ['4', '4', 'classic'], ['5', '5', 'long']] }],
+  help: ['Your pits are the row nearest you. Your store is the big one on your right.', 'Tap one of your pits. Its stones are dropped one at a time into the next pits, going counterclockwise, into your store too, but never the other player\'s store.', 'If your last stone lands in your store, you go again!', 'If your last stone lands in an empty pit on your side, you capture it plus every stone in the pit straight across.', 'When one side runs out of stones, the other player puts their leftovers in their own store.', 'Most stones in your store wins.'],
+  newState(opts, starter) {
+    const n = +opts.stones || 4, b = Array(14).fill(n); b[6] = 0; b[13] = 0;
+    return { b, turn: starter, over: false, winner: null, last: null, n: 0 };
+  },
+  apply(S, i) {
+    if (S.over || typeof i !== 'number' || !owns(S.turn, i) || !S.b[i]) return null;
+    const prev = S.b.slice(), r = sow(S.b, S.turn, i);
+    S.last = { p: S.turn, from: i, path: r.path, extra: r.extra, cap: r.cap, sweep: r.sweep, prev }; S.n++;
+    if (r.sweep) { S.over = true; S.winner = S.b[6] > S.b[13] ? 0 : S.b[13] > S.b[6] ? 1 : -1; }
+    else if (!r.extra) S.turn = 1 - S.turn;
+    return S;
+  },
+  status(S, V, ctx) {
+    const L = S.last; if (!L) return '';
+    const who = ctx.isCpu(L.p) ? 'The computer' : V.mine(L.p) && (ctx.mode === 'cpu' || ctx.phones) ? 'You' : ctx.nameOf(L.p);
+    if (S.over) return `${S.winner === -1 ? "It's a tie" : (ctx.mode === 'cpu' && !ctx.phones ? (S.winner === 0 ? 'You win' : 'Computer wins') : (V.mine(S.winner) && ctx.phones ? 'You win' : ctx.nameOf(S.winner) + ' wins'))}, ${Math.max(S.b[6], S.b[13])} to ${Math.min(S.b[6], S.b[13])}!`;
+    if (L.cap) return `${who} captured ${L.cap.n} stones!`;
+    if (L.extra) return who === 'You' ? 'Landed in your store. Go again!' : `${who} landed in the store and goes again!`;
+    return '';
+  },
+  ai, render, endDelay: 2200, cpuDelay: 1400
+});
+}
+</script>
+</body>
+</html>

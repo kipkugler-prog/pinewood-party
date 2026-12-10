@@ -145,6 +145,18 @@ const GAMES = [
   {id:'tic-tac-toe', band:'#fff', shelf:'quick', name:'Tic-Tac-Toe', font:"'Patrick Hand'", ink:'#1b2230', size:1.15,
    line:'X and O on graph paper. Three in a row on the classic board, four in a row on the bigger boards.',
    chips:['2 players or vs computer','Easy, Medium, Hard','3 board sizes'], phones:true, who:['two','solo']},
+  {id:'connect-four', band:'#1f5bd8', shelf:'quick', name:'Connect Four', font:"'Lilita One'", ink:'#fff',
+   line:'Drop red and yellow discs down the columns and get four in a row before the other player does.',
+   chips:['2 players or vs computer','Easy, Medium, Hard','3 board sizes'], phones:true, who:['two','solo']},
+  {id:'checkers', band:'#2b2f38', shelf:'quick', name:'Checkers', font:"'Lilita One'", ink:'#fff',
+   line:'The classic on a wooden board. Jump to capture, keep jumping when you can, and reach the far side to be crowned king.',
+   chips:['2 players or vs computer','Easy, Medium, Hard','Must jump or optional'], phones:true, who:['two','solo']},
+  {id:'battleship', band:'#14325c', shelf:'quick', name:'Battleship', font:'Bungee', ink:'#fff', size:.8,
+   line:'Hide your fleet, then take turns calling shots until one navy is sunk. On phones, each player keeps their ships secret on their own screen.',
+   chips:['vs computer or 2 players','Easy, Medium, Hard','2 ocean sizes'], phones:true, who:['two','solo']},
+  {id:'mancala', band:'#7a4a22', shelf:'quick', name:'Mancala', font:"'Baloo 2'", ink:'#fff3dc',
+   line:'Scoop up the stones and sow them around the board. Land in your store to go again, or capture the pit across.',
+   chips:['2 players or vs computer','Easy, Medium, Hard','3, 4 or 5 stones'], phones:true, who:['two','solo']},
   {id:'deutsch-doodles', band:'#ffcd38', shelf:'learn', name:'Deutsch Doodles', font:'Lexend', ink:'#1d2331',
    line:'Learn German words with pictures, der, die and das colors, and quick review rounds. Now with Memory Match: pair each German word with its English meaning.',
    chips:['Learn German','Memory Match','Easy-read font'], phones:true, who:['solo','two']}
@@ -194,6 +206,19 @@ const LIDS = {
     const X = i => `<path d="M${cx(i) - 11} ${cy(i) - 11}l22 22M${cx(i) + 11} ${cy(i) - 11}l-22 22" stroke="#1f5bd8" stroke-width="5" stroke-linecap="round"/>`;
     const O = i => `<circle cx="${cx(i)}" cy="${cy(i)}" r="12" fill="none" stroke="#d63c2a" stroke-width="5"/>`;
     return `<svg ${V}><rect width="320" height="200" fill="#fff"/>${g}<path d="M${x0 + s} ${y0 + 2}q3 60 1 116M${x0 + 2 * s} ${y0 + 2}q-3 60 1 116M${x0 + 2} ${y0 + s}q60 -3 116 1M${x0 + 2} ${y0 + 2 * s}q60 3 116 -1" fill="none" stroke="#262b35" stroke-width="4" stroke-linecap="round"/>${X(0)}${X(4)}${X(8)}${O(2)}${O(3)}<path d="M${cx(0) - 14} ${cy(0) - 14}L${cx(8) + 14} ${cy(8) + 14}" stroke="#1f5bd8" stroke-width="6" stroke-linecap="round" opacity=".85"/></svg>`; },
+  'connect-four': () => { const B = [[-1,-1,-1,-1,-1,-1],[-1,-1,1,-1,-1,-1],[-1,0,0,-1,-1,-1],[1,0,1,0,-1,1],[0,1,0,1,1,0]];
+    let d = ''; B.forEach((r, i) => r.forEach((v, j) => { d += `<circle cx="${90 + j * 28}" cy="${62 + i * 28}" r="10.5" fill="${v < 0 ? '#e8f0ff' : v ? '#f2b705' : '#d63c2a'}"/>`; }));
+    return `<svg ${V}><rect width="320" height="200" fill="#e8f0ff"/><rect x="72" y="46" width="176" height="146" rx="12" fill="#1f5bd8"/>${d}<circle cx="146" cy="26" r="11" fill="#d63c2a"/><path d="M146 4v6" stroke="#9cb4e8" stroke-width="3" stroke-linecap="round"/></svg>`; },
+  'checkers': () => { let s = ''; for (let r = 0; r < 5; r++) for (let c = 0; c < 9; c++) s += `<rect x="${16 + c * 32}" y="${20 + r * 34}" width="32" height="34" fill="${(r + c) % 2 ? '#a5713f' : '#f0dcb4'}"/>`;
+    const P = (c, r, f, k) => { const x = 32 + c * 32, y = 37 + r * 34; return `<circle cx="${x}" cy="${y + 3}" r="12" fill="#000" opacity=".25"/><circle cx="${x}" cy="${y}" r="12" fill="${f}" stroke="${f === '#d63c2a' ? '#8f2418' : '#0d0f14'}" stroke-width="2"/>${k ? `<path d="M${x - 6} ${y + 3}l-1 -7 4 3 3 -5 3 5 4 -3 -1 7z" fill="#f2c94c"/>` : ''}`; };
+    return `<svg ${V}><rect width="320" height="200" fill="#6b4423"/>${s}${P(1,0,'#2b2f38')}${P(3,0,'#2b2f38')}${P(6,1,'#2b2f38')}${P(4,1,'#2b2f38',1)}${P(2,3,'#d63c2a')}${P(5,4,'#d63c2a')}${P(7,4,'#d63c2a')}${P(3,2,'#d63c2a',1)}<path d="M128 105q22 -38 60 -50" fill="none" stroke="#ffd23f" stroke-width="3" stroke-dasharray="5 5"/></svg>`; },
+  'battleship': () => { let g = ''; for (let i = 0; i <= 320; i += 25) g += `<path d="M${i} 0V200M0 ${i}H320" stroke="#9cc7ef" stroke-width="1.5"/>`;
+    const peg = (c, r, hit) => hit ? `<circle cx="${c * 25 + 12.5}" cy="${r * 25 + 12.5}" r="7" fill="#e8402f" stroke="#fff" stroke-width="2"/>` : `<circle cx="${c * 25 + 12.5}" cy="${r * 25 + 12.5}" r="5" fill="#fff" stroke="#7fb3e6" stroke-width="2"/>`;
+    return `<svg ${V}><rect width="320" height="200" fill="#cfe6fb"/>${g}<rect x="80" y="80" width="125" height="25" rx="12" fill="#8a95a5" stroke="#4d5766" stroke-width="2"/><rect x="230" y="30" width="25" height="75" rx="12" fill="#8a95a5" stroke="#4d5766" stroke-width="2"/>${peg(4,3,1)}${peg(5,3,1)}${peg(6,3,1)}${peg(9,2,1)}${peg(2,1)}${peg(7,6)}${peg(11,5)}${peg(1,6)}${peg(5,1)}</svg>`; },
+  'mancala': () => { const C = ['#3f88c5','#e94f37','#f6ae2d','#44af69','#9b5de5','#f15bb5','#18b7c9']; let p = '';
+    for (let r = 0; r < 2; r++) for (let j = 0; j < 5; j++) { const x = 92 + j * 34, y = 78 + r * 50; p += `<circle cx="${x}" cy="${y}" r="15" fill="#4a2a10"/>`; for (let k = 0; k < 4; k++) { const a = k * 1.7 + j + r; p += `<circle cx="${x + 6 * Math.cos(a)}" cy="${y + 6 * Math.sin(a)}" r="4.2" fill="${C[(j * 3 + k + r) % 7]}"/>`; } }
+    let s = ''; for (let k = 0; k < 7; k++) s += `<circle cx="${262 + (k % 2) * 9 - 4}" cy="${126 - k * 9}" r="4.2" fill="${C[k % 7]}"/>`;
+    return `<svg ${V}><rect width="320" height="200" fill="#e9d7bb"/><rect x="32" y="46" width="256" height="114" rx="44" fill="#a4683a" stroke="#6b4423" stroke-width="3"/><rect x="44" y="60" width="26" height="86" rx="13" fill="#4a2a10"/><rect x="250" y="60" width="26" height="86" rx="13" fill="#4a2a10"/>${p}${s}</svg>`; },
   'dots-and-boxes': () => { let g = ''; for (let x = 0; x <= 320; x += 16) g += `<path d="M${x} 0V200" stroke="#dfe7f3" stroke-width="1"/>`; for (let y = 0; y <= 200; y += 16) g += `<path d="M0 ${y}H320" stroke="#dfe7f3" stroke-width="1"/>`;
     let d = ''; for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) d += `<circle cx="${128 + i * 40}" cy="${32 + j * 40}" r="5" fill="#262b35"/>`;
     return `<svg ${V}><rect width="320" height="200" fill="#fff"/>${g}<path d="M128 32h40v40h-40zM168 32h40" fill="rgba(31,91,216,.12)" stroke="#1f5bd8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M208 72h40v40M168 112h40M248 32v40" fill="none" stroke="#d63c2a" stroke-width="5" stroke-linecap="round"/><text x="148" y="62" text-anchor="middle" font-family="Patrick Hand, Nunito, sans-serif" font-size="26" fill="#1f5bd8">B</text>${d}</svg>`; }

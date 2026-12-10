@@ -63,7 +63,8 @@ details li{margin:5px 0}
 .seats{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
 .seats li{display:flex;align-items:center;gap:8px;font-weight:700}
 .seats li span{flex:1}
-.seats .tok{width:24px;height:24px}
+.seats .tok{width:24px;height:24px;flex:none!important}
+.seats .btn{width:auto!important;flex:none}
 .gbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;background:var(--card);border:2px solid var(--line);border-radius:12px;font-weight:700}
 .gbar button{min-height:38px;flex:none}
 .jcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:10px}
@@ -143,6 +144,7 @@ function duel(G) {
   let S = null, hist = [], tally = [0, 0, 0], starter = 0, gid = 'g0', timer = null, endT = null, curtainFor = -1;
   let ON = null, GUEST = null;
   const save = () => store.set(K, { mode, lvl, names, opts });
+  const dly = (d, def) => typeof d === 'function' ? d(S) : (d || def);
   const isCpu = p => mode === 'cpu' && p === 1 && !GUEST;
   const nameOf = p => isCpu(p) ? LV[lvl] : (names[p] || G.names[p]);
   const ctx = {
@@ -234,7 +236,7 @@ function duel(G) {
     if (S.over && !S.counted) { S.counted = true; if (S.winner === 0 || S.winner === 1) tally[S.winner]++; else tally[2]++; }
     if (G.privacy && mode === '2p' && !ON && !GUEST && !S.over && S.turn !== prevTurn) curtainFor = S.turn;
     draw(anim);
-    if (S.over) { clearTimeout(endT); endT = setTimeout(showEnd, G.endDelay || 1000); }
+    if (S.over) { clearTimeout(endT); endT = setTimeout(showEnd, dly(G.endDelay, 1000)); }
     else maybeCpu();
   }
   function play(m) {
@@ -266,7 +268,7 @@ function duel(G) {
       timer = setTimeout(() => {
         if (!S || S.over || !isCpu(S.turn) || !r) return;
         if (r.a) actAs(1, r.a, r.x); else play(r.m);
-      }, Math.max(40, (G.cpuDelay || 480) - (performance.now() - t0)));
+      }, Math.max(40, dly(G.cpuDelay, 480) - (performance.now() - t0)));
     }, 60);
   }
   function undo() {
@@ -382,7 +384,7 @@ function duel(G) {
       try { S = JSON.parse(v.s); } catch (e) { return; }
       gid = v.gid; names = arr(v.names).map(String); tally = arr(v.tally).map(Number); if (tally.length !== 3) tally = [0, 0, 0];
       draw(true);
-      if (S.over && (!wasOver || wasGid !== gid)) { clearTimeout(endT); endT = setTimeout(showEnd, G.endDelay || 1000); }
+      if (S.over && (!wasOver || wasGid !== gid)) { clearTimeout(endT); endT = setTimeout(showEnd, dly(G.endDelay, 1000)); }
       if (!S.over) hideEnd();
       const s = mySeat();
       if (!S.over && s === S.turn) { const t = gid + ':' + hist.length + ':' + v.s.length + ':' + S.turn; if (GUEST.buzz !== t) { GUEST.buzz = t; try { navigator.vibrate && navigator.vibrate(60); } catch (e) {} } }

@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hangman</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+/* Hangman: the pencil-and-paper guessing game on graph paper */
+.hm{display:grid;gap:10px;align-items:center}
+@media(min-width:560px){.hm{grid-template-columns:190px minmax(0,1fr)}}
+.hm svg.man{width:100%;max-width:190px;height:auto;justify-self:center;display:block}
+@media(max-width:559px){.hm svg.man{max-width:132px}}
+.man .pt{fill:none;stroke:var(--dot);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.man .new{animation:draw .5s ease-out}
+@keyframes draw{from{opacity:0}to{opacity:1}}
+.cat{margin:0 0 8px;font:800 13px Nunito,sans-serif;color:var(--soft);text-transform:uppercase;letter-spacing:.08em;text-align:center}
+.word{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 18px}
+.word .wd{display:flex;gap:6px}
+.word span{width:var(--w,36px);height:calc(var(--w,36px) * 1.3);border-bottom:4px solid var(--dot);display:grid;place-items:end center;font:400 calc(var(--w,36px) * 1.05)/1 'Patrick Hand',cursive;text-transform:uppercase}
+.word span.lost{color:var(--bad)}
+.word span.tap{background:light-dark(#fff4cc,#3d3415);border-radius:6px 6px 0 0;cursor:pointer}
+.word span.mark{background:#ffd23f;color:#1b2230;border-radius:6px 6px 0 0}
+.missed{text-align:center;margin:10px 0 0;min-height:30px;font:400 26px 'Patrick Hand',cursive;color:var(--bad);letter-spacing:.2em}
+.missed s{text-decoration-thickness:2px}
+.kb{display:grid;gap:6px}
+.kb .r{display:flex;gap:5px;justify-content:center}
+.kb button{flex:1 1 0;max-width:48px;min-height:52px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:800 19px Nunito,system-ui,sans-serif;cursor:pointer;touch-action:manipulation;padding:0}
+.kb button.hit{background:#1d7a46;border-color:#1d7a46;color:#fff}
+.kb button.no{background:light-dark(#e6e9ee,#2a3443);color:var(--soft);text-decoration:line-through}
+.kb button:disabled{cursor:default}
+.kb.off button:not(.hit):not(.no){opacity:.45}
+.card2{display:grid;gap:12px;text-align:center;justify-items:center;padding:6px 0}
+.card2 h2{font:400 32px/1.1 'Patrick Hand',cursive;margin:0}
+.card2 p{margin:0;color:var(--soft);font-weight:600}
+.card2 input{max-width:340px;font:800 22px Nunito,sans-serif;text-align:center;letter-spacing:.08em}
+.card2 .row{width:min(100%,340px)}
+.len{display:flex;align-items:center;justify-content:center;gap:16px}
+.len b{font:400 54px/1 'Patrick Hand',cursive;min-width:64px}
+.len button{width:58px;height:58px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font:800 26px Nunito,sans-serif;cursor:pointer}
+.qask{font:400 30px/1.15 'Patrick Hand',cursive;margin:0;text-align:center}
+.qask b{font-size:40px;color:var(--p0)}
+.tok i{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;color:#fff;font:800 14px/1 Nunito,sans-serif;font-style:normal}
+.pnames{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+</style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="room.js"></script>
+<script src="qg.js"></script>
+<script>
+{
+const Q = QG.solo({ title: 'Hangman', mainWidth: '640px' });
+const { $, esc, store, seg, onSeg, press, help } = Q;
+const CR = window.ClosetRoom;
+
+/* ---------- words ---------- */
+const CATS = {
+  animals: ['Animals', 'cat dog cow pig hen fox owl bee ant bat duck frog fish bear lion goat deer seal wolf crab', 'rabbit turtle monkey zebra tiger horse sheep camel whale shark snake eagle parrot spider kitten puppy beaver donkey otter koala panda moose', 'giraffe elephant kangaroo penguin dolphin octopus squirrel flamingo hedgehog porcupine crocodile chameleon armadillo jellyfish rhinoceros walrus platypus'],
+  food: ['Food', 'egg ham pie jam bun rice corn soup cake milk taco plum pear bean nut', 'pizza bread apple grape lemon cookie pancake banana cheese carrot muffin noodle waffle peach melon bagel', 'spaghetti broccoli pineapple sandwich blueberry strawberry avocado cinnamon zucchini quesadilla lasagna watermelon cauliflower marshmallow'],
+  house: ['Around the house', 'bed cup mop rug pan box key door lamp sink sofa desk fork bowl', 'table chair pillow window mirror closet basket blanket toaster kettle ladder carpet', 'refrigerator microwave staircase bookshelf thermostat dishwasher chandelier wardrobe vacuum fireplace'],
+  nature: ['Nature and places', 'sun sky sea hill lake rain snow tree rock moon star pond sand', 'river beach forest island desert ocean cloud valley garden canyon meadow planet', 'mountain volcano waterfall glacier rainforest lighthouse peninsula hurricane avalanche continent geyser tundra'],
+  sports: ['Sports and games', 'ball bat kick goal run swim ski golf race card dice', 'soccer tennis hockey bowling puzzle chess hiking skating archery karate', 'basketball volleyball badminton gymnastics trampoline skateboard checkers dominoes snorkeling marathon'],
+  scripture: ['Scripture people', 'adam eve noah abel ruth job jonah mary paul peter john enos alma', 'moses david joseph samuel daniel esther nephi lehi ammon mosiah moroni isaiah joshua sariah', 'abraham jeremiah nebuchadnezzar zacharias methuselah melchizedek helaman benjamin teancum abinadi shadrach habakkuk mormon laman lemuel']
+};
+const LVI = { easy: 1, med: 2, hard: 3 };
+const WORDS = '0aaron,1bandoned,2c,2ilities,6y,2le,2ortion,3ut,3ve,2road,2sence,3olute,8ly,2use,1cademic,6y,2cept,6able,6ed,6ing,4ss,6ible,3ident,8ally,3ompanied,4rding,4unt,7ing,7s,3uracy,6te,4sed,2hieve,7d,7ment,2id,2knowledge,2quired,5sition,2ross,2t,3ed,3ing,4on,6s,4ve,6ly,5ities,7y,3or,5s,3ress,3s,3ual,6ly,1dam,4s,2d,3ed,3ing,4tion,8al,aly,3ress,7ed,3s,2mit,5ted,2opt,5ed,2s,2ult,5s,2vance,7d,5tage,3enture,4rtising,3ice,4sed,5ory,3ocate,1ffair,6s,3ect,6ed,3ord,6able,2ghanistan,2raid,3ica,6n,2ter,5noon,5wards,1gain,5st,2e,3d,3ncies,5y,4da,4t,5s,3s,2gressive,2o,2ree,5d,5ment,3icultural,ae,1head,1id,3s,2m,3ed,3s,2r,3craft,3lines,3port,1labama,3n,3rm,3ska,2bert,3um,5s,2ert,3x,4ander,2i,3ce,3en,3ve,2l,3eged,4n,3iance,4es,3ow,5ed,5ing,5s,2most,2one,4g,5side,2pha,2ready,3ight,2so,2ternative,3hough,2ways,1mateur,3zing,4on,2bassador,2endment,3rica,7n,8s,2ong,5st,3unt,6s,2y,1ncient,2d,3erson,3rew,4oid,3y,2gel,5es,5s,4r,3le,3ry,2imal,6s,5tion,4e,2n,3a,3e,3iversary,3ounce,8d,8ment,4ying,3ual,2other,2swer,6ed,6s,2thony,3i,2xiety,2y,3body,3more,3one,3thing,4ime,3way,4here,1part,5ment,2p,3arent,8ly,3eal,6s,5r,6ance,6ed,6s,3le,4ication,bs,5ed,6s,4y,5ing,3ointed,7ment,3reciate,4oach,8es,5priate,5val,6ed,3s,2ril,1rab,2c,3hitecture,2e,3a,4s,3na,2gentina,3ue,5d,4ing,4ment,8s,2izona,2m,3ed,3s,3y,2ound,2ranged,7ment,bs,3est,6ed,3ival,5e,6d,2senal,2t,3hur,3icle,7s,4ficial,4st,6s,3s,1sia,4n,3de,2k,3ed,3ing,3s,2leep,2pect,6s,2sault,3embly,4ssment,4t,5s,3igned,6ment,4st,6ance,8t,3ociate,9d,8ion,3ume,6d,5ing,1te,2hletes,2lanta,6ic,2mosphere,2tached,5k,6ed,6ing,6s,3empt,7ed,7ing,7s,4nd,6ed,6ing,5tion,3itude,3orney,3ract,7ed,7ive,1uction,2dience,4o,2g,3ust,2stin,4ralia,9n,2thor,6ities,8y,6s,3o,4matic,3umn,1vailable,2enue,3rage,2oid,1ward,5ed,5s,4e,5ness,3y,2esome,2ful,2kward,0babies,3y,2ck,4ed,4ground,4ing,4up,3teria,2d,3ly,2g,3s,2ker,2lance,7d,3l,4s,3timore,2n,3d,4s,3g,3k,4ing,4s,3ned,2r,3bara,3celona,3e,4ly,3ry,3s,2se,4ball,4d,4ment,4s,3ic,5ally,4s,3ketball,3s,2t,3h,4room,3man,3tery,4le,6s,2y,1bc,1each,3r,4ing,4s,3st,3t,4en,4ing,4s,3utiful,5y,2came,4use,3ome,6s,5ing,2d,3room,2ef,3n,2fore,2gan,3in,5ning,5s,3un,2half,4vior,7ur,3ind,2ing,5s,2lief,6s,5ve,7d,7s,3l,3ong,6s,4w,3t,2n,3ch,3eath,4fit,7s,2rlin,2side,6s,3t,2t,3a,3ter,3ween,2yond,1ias,2ble,2d,2g,3ger,5st,2ke,2ll,4ion,4s,4y,2n,2ological,6y,2rd,4s,3mingham,3th,5day,2shop,2t,3coin,3e,3s,3ter,1lack,3de,3me,3st,2essed,2ind,2ock,5ed,5s,3g,3w,4ing,4n,2ue,4s,1oard,5s,3t,4s,2b,3by,2dies,3y,2ld,2nd,4s,3e,4s,3us,2ok,4s,3m,3st,3t,4s,2rder,6s,3ed,3ing,3n,2ss,3ton,2th,4er,3tle,6s,4om,2ught,3nd,5aries,2w,3l,2x,3es,2y,3friend,3s,1rain,3nch,6es,4d,5s,3ve,3zil,6ian,2ead,4k,5fast,5ing,5s,4th,6e,6ing,2ian,3ck,3dge,3ef,5ly,3ght,3lliant,3ng,5ing,5s,3tain,4ish,2o,3ad,5cast,3ke,5n,3nze,3oklyn,3ther,7s,3ught,3wn,2uce,3sh,1ucks,2ddy,3get,2g,2ild,5ing,8s,4t,2lk,3l,4et,2nch,2rden,3eau,3ied,3n,4ed,4ing,4s,2s,3h,3iness,8es,3y,2t,3ter,4on,2y,3ing,1ye,0cabinet,3le,2ke,2lendar,3ifornia,3l,4ed,4ing,4s,3m,2mbridge,3e,4ra,6s,5on,3p,4aign,8s,4bell,4s,4us,2n,3ada,5ian,3cel,6led,5r,3didate,9s,4y,3not,3t,2p,3able,4city,3e,3ital,3tain,4ure,7d,2r,3bon,3d,4s,3e,4er,4ful,7ly,4s,3go,3ing,3l,3olina,3pet,3ried,6r,6s,4y,5ing,3s,3ter,2se,4s,3h,3t,4le,3ual,2t,3ch,5ing,3egories,7y,3holic,3s,2ught,3se,5d,5s,4ing,2ve,1eiling,2lebrate,9d,8ion,6ity,3l,4s,2nsus,3t,4er,6s,4ral,5e,4s,4uries,6y,2o,2remony,3tain,7ly,4ificate,7ed,1hain,4r,5man,3llenge,9s,8ing,3mber,4pion,8s,9hip,3nce,6s,4ge,6d,6s,5ing,4nel,7s,3os,3pter,3racter,9s,4ge,6d,6s,4ity,4les,5ie,5otte,4t,5er,3se,3t,2eap,5er,4ting,3ck,5ed,5ing,5s,3ese,3f,3lsea,3mical,5stry,3rry,3st,2icago,4ken,3ef,3ld,5hood,5ren,4l,3na,4ese,3p,4s,2ocolate,3ice,6s,3ose,5ing,3se,5n,2ris,5t,6ian,9ity,9s,6mas,6opher,3onic,2urch,6es,1ia,2rcle,4uit,2ted,3ies,4zen,7s,3y,2vil,5ian,1laim,5ed,5ing,5s,3rk,3ss,5es,5ic,7al,6fied,3y,2ean,5ing,4r,5ed,5ly,3veland,5r,2ick,3ent,6s,3mate,4b,3nic,6al,4ton,3p,2ock,3se,5d,5ly,5r,5st,4ing,3thes,5ing,3ud,2ub,4s,3e,1nn,1oach,5es,5ing,3l,4ition,3st,5al,3t,2de,4s,2ffee,2in,4s,2ld,3e,3lapse,4eagues,5ct,7ed,7ing,8on,as,8ve,5ge,7s,3onel,4r,5ado,5ed,5s,4ur,3umbia,5n,2m,3bat,4ination,6ed,3e,4dy,4s,3fort,7able,3ic,4ng,3mand,7er,4ent,7ary,7s,5rce,7ial,4ission,aer,5t,6ment,6ted,8e,4on,6ly,6wealth,4unicate,7st,7ties,8y,3panies,6y,5re,7d,6ison,4ensation,5te,6ing,7tion,9ve,4lain,8t,9s,5ete,8d,8ly,7ion,6x,5icated,4onent,9s,5sed,6ition,5und,4uter,8s,2n,3cept,7s,5rn,7ed,7ing,7s,6t,4luded,6sion,4rete,3dition,9s,4uct,7ed,3ference,4idence,8t,5rm,7ed,4lict,4used,6ion,3gress,3nect,7ed,7ion,as,3scious,4ecutive,5nt,5quences,5rvation,ave,4ider,8able,8ed,8ing,5stent,aly,7s,4piracy,4tant,8ly,5itution,5ructed,9ion,4umer,8s,6ption,3tact,5in,7ed,7ing,7s,4emporary,5nt,7s,5st,5xt,4inue,8d,8s,7ing,7ous,4ract,8s,6st,5ibute,ad,9ion,5ol,7led,7s,6versy,3vention,aal,5rsation,7ion,6ted,4icted,5nce,8d,2ok,4ing,3l,3per,6ation,2p,3ies,3per,3s,3y,4right,2re,3n,4er,3p,4orate,8ion,4s,3rect,7ly,4uption,2st,4s,4ume,2tton,2uld,3ncil,4t,5er,5ies,6ng,5ries,6y,5s,5y,3ple,6s,3rage,4se,6s,4t,5s,3sin,2ver,5age,5ed,5ing,5s,1rack,3ft,3ig,3sh,3zy,2eam,4te,6d,6s,5ing,6on,6ve,5or,5ures,3dit,6s,3ek,3w,2icket,3ed,3me,5s,4inal,3sis,3teria,4ical,6ism,6s,2oss,5ed,5ing,3wd,4n,2ucial,3ise,2y,3ing,3stal,1ultural,6e,7s,2p,2re,3ious,3rency,6t,7ly,2stody,5m,6er,8s,6s,2t,3e,3s,3ting,1ycle,0dad,3dy,2ily,2llas,2mage,6d,2n,3ce,4ing,3ger,6ous,3iel,3ny,2re,3k,4ness,2ta,4base,3e,4d,4s,3ing,2ughter,8s,2ve,3id,4s,2wn,2y,3s,1eal,4er,4ing,4s,4t,3n,3r,3ths,2bate,3t,3ut,2c,3ade,6s,3ember,4nt,3ide,6d,4sion,8s,3k,3lared,4ine,7d,2dicated,2emed,3p,4er,4ly,2fault,3eat,4nce,5d,6ing,5se,6ive,3ine,6d,5itely,7ion,2gree,6s,2l,3ay,5ed,3ete,6d,3hi,3icious,4ver,7ed,7y,2mand,6s,3ocracy,7t,8ic,8s,4nstrate,bd,2nied,3sity,3ver,3y,2partment,as,6ure,3end,6ent,6ing,6s,3osit,3ression,3th,3uty,2rived,2s,3cribe,8d,8s,7ing,6ption,3ert,5ve,7s,3ign,6ated,6ed,7r,6s,4re,3k,3perate,4ite,3tination,6y,4roy,7ed,5uction,2tail,6ed,6s,3ective,4rmine,9d,3roit,2velop,7ed,8r,9s,7ing,7ment,bs,3ice,6s,4l,3oted,1iagnosis,3logue,3mond,2d,3nt,2ego,3s,3t,2fference,as,8t,9ly,4icult,9ies,9y,2g,3ital,2nner,2rect,6ed,6ion,9s,6ly,6or,8s,3t,4y,2sability,5led,4ppeared,6ointed,4ster,3cipline,4ount,5ver,8ed,8y,4uss,7ed,7ing,8on,as,3ease,7s,3gusting,3h,3missed,3ney,3order,3play,7ed,4ute,3tance,6t,4inct,4ributed,9ion,6ct,8s,2verse,6ity,3ided,4ne,4sion,3orce,1na,1oc,3tor,6s,3ument,8ary,8s,2es,2g,3s,2ing,2llar,6s,2main,3estic,3inant,6ted,2n,3ald,3e,3t,2or,4s,2se,2uble,4t,3glas,2wn,4load,4town,2zen,1raft,3g,4on,3ma,5tic,3w,4ing,4n,2eam,5s,3ss,5ed,3w,2ink,5ing,5s,3ve,5n,5r,6s,5s,4ing,2op,4ped,5ing,4s,3ve,2y,1ual,2ck,2de,2e,2ke,2mb,2ring,2st,2tch,3ies,3y,1vd,1ynamic,0each,2gles,2r,3l,4ier,4y,3n,4ed,4ing,7s,3s,3th,2se,3ier,4ly,3t,4ern,3y,2t,3ing,1conomic,8s,6y,1dge,2inburgh,3t,4ed,4ing,5on,4or,2ucated,6ion,9al,2ward,1ffect,6ive,9ly,6s,3iciency,8t,3ort,6s,1gg,3s,2ypt,5ian,1ight,5h,2ther,1lected,5ion,8s,5ric,8al,8ity,6onic,as,3ment,7ary,7s,2igible,3te,3zabeth,2se,4where,1mail,5s,2ergency,5ing,2ma,2otion,7al,7s,2peror,3hasis,3ire,3loyed,7e,8s,7r,8s,6ment,3ty,1nable,2counter,5rage,9d,2d,3ed,3ing,3less,3s,2emies,4y,3rgy,2forcement,2gage,6d,6ment,3ine,6er,8ing,8s,6s,3land,4ish,2joy,5ed,5ing,2ormous,3ugh,2sure,2ter,5ed,5ing,5prise,3ire,6ly,4tled,3rance,4y,2vironment,1pic,3sode,7s,1qual,5ity,5ly,3ipment,5ped,4ty,4valent,1ra,2ic,2ror,5s,1scape,6d,2pecially,2say,3ential,9ly,2tablish,9ed,4te,3imate,8d,8s,1tc,2hics,3nic,1urope,6an,1valuation,3ns,2e,3n,4ing,4t,5s,5ually,3r,4y,5body,5day,5one,5thing,5where,2idence,3l,2olution,1xact,5ly,3m,4ination,6e,4ple,7s,2cellent,4pt,6ion,4ss,3hange,3ited,6ment,5ing,3lusive,9ly,3use,2ecuted,6ion,7ve,3rcise,2hibition,2ist,5ed,6nce,5ing,5s,3t,2pand,6ed,5sion,3ect,6ations,6ed,6ing,4nse,7s,6ive,4rience,ad,as,6ment,aal,as,5t,6s,3lain,7ed,7ing,7s,5nation,4oration,6e,5sion,3ort,4sed,5ure,3ress,7ed,7ion,2tend,6ed,5sion,7ve,5t,4rnal,3ra,4eme,7ly,1ye,3s,0face,4book,4d,4s,3ilities,7y,4ng,3t,4or,6s,6y,4s,3ulty,2il,4ed,4ing,4s,4ure,3r,4ly,3th,2ke,2ll,4en,4ing,4s,3se,2me,3iliar,6es,5y,3ous,2n,3cy,3s,3tastic,6y,2r,3m,4ers,4ing,2shion,3t,4er,5st,2te,3her,2ult,2vor,5ite,4ur,6ite,1bi,1ear,3ture,7d,7s,6ing,2b,3ruary,2d,3eral,6tion,2e,3d,4back,4ing,3l,4ing,7s,4s,3s,3t,2ll,4ow,3t,2male,6s,2nce,2stival,2ver,2w,3er,1iction,2eld,5s,2fa,3th,4y,2ght,5er,7s,5ing,5s,3ure,6d,6s,2le,4d,4s,3l,4ed,4ing,3m,4ing,4s,3ter,2nal,5ly,5s,4nce,6ial,3d,4ing,7s,4s,3e,3ger,6s,3ish,6ed,6ing,2re,4d,3ing,3m,4s,3st,2scal,3h,4ing,2t,3ness,3s,2ve,2x,3ed,1lag,3sh,3t,2eet,3sh,2ight,6s,3p,2oating,3od,4r,3rida,3w,4er,6s,2uid,2y,3ing,1ocus,5ed,5ing,2lk,4s,3low,6ed,7rs,6ing,6s,2od,4s,3l,3t,4age,4ball,2r,3ce,5d,5s,4ing,3d,3eign,4st,4ver,3get,4ive,4ot,6ten,3m,4al,5t,6ion,4ed,5r,6ly,4ing,4s,4ula,3t,4h,4une,4y,3um,3ward,2ster,2ught,3nd,5ation,5ed,6r,3r,4th,2x,1rame,5work,3nce,5hise,5is,7co,4k,5lin,3ud,2ed,3e,4dom,3nch,3quency,7t,8ly,3sh,2iday,3end,6ly,6s,7hip,2om,3nt,3zen,2uit,1uel,2ll,4y,2n,3ction,8al,8s,3d,4amental,4ed,4ing,4s,3eral,3ny,2rniture,3ther,7more,2ture,0gain,4ed,4s,2laxy,3lery,2me,4s,3ing,2ng,2p,2rage,3bage,3den,6s,3y,2s,2te,4s,3her,6ed,6ing,2ve,1ear,2n,3der,3e,4ral,7ly,6te,8d,7ion,as,5ous,4tic,3ius,3uine,2orge,5ia,2rman,6s,6y,2t,3s,3ting,1host,1iant,5s,2ft,4s,2rl,4friend,4s,2ve,4n,4s,3ing,1lad,3sgow,4s,5es,2obal,4e,3ry,1oal,4s,2ds,2es,2ing,2ld,4en,3f,2ne,3na,2od,4bye,4s,3gle,2p,2rdon,3geous,2spel,2t,3ta,4en,2vernment,as,6or,1rab,3ce,3de,5s,4ually,6te,3ham,3in,3nd,5father,4t,5ed,3phic,7s,3ss,3teful,3ve,4ity,3y,2eat,5er,6st,5ly,3ece,4k,4n,3g,3w,3y,2id,2oss,3und,6s,4p,5s,3w,4ing,4n,4s,4th,1uarantee,9d,4d,5ian,5s,2ess,4t,5s,2idance,4e,5lines,3lty,3tar,2lf,2y,3s,1ym,0habit,5s,2d,2ha,2ir,2lf,3l,2milton,2nd,4ed,4le,6d,5ing,4s,5ome,3g,4ing,2ppen,6ed,6ing,6s,4iness,4y,2rd,4er,4ly,4ware,3m,3ris,4y,3vard,2s,2t,3e,4d,2ve,3ing,2waii,1ead,4ed,4ing,4quarters,4s,3ling,4th,6care,6y,3r,4d,4ing,4t,5s,3t,4ing,3ven,4ily,4y,2ight,2ld,3en,3lo,3p,4ed,4ful,4ing,4s,2nce,3ry,2r,3e,3itage,3o,4es,3self,2y,1idden,3e,3ing,2gh,4er,5st,4light,9s,5y,4way,2larious,3l,4ary,4s,2m,3self,2p,2re,4d,3ing,2s,3toric,8al,6y,2t,3s,3ting,1ockey,2ld,4er,4ing,4s,3e,4s,3iday,7s,3lywood,3y,2me,4less,4s,2nest,6ly,4y,3g,3or,4ur,2od,3k,2p,3e,4d,4fully,4s,3ing,2rrible,4or,3se,5s,2spital,8s,3t,4ed,4s,2t,3el,5s,2ur,4s,3se,5hold,5s,4ing,4ton,2w,3ard,3ever,1ttp,4s,1uge,2h,2man,5ity,5s,3or,2ndred,7s,3g,4ry,3t,4er,4ing,2rt,4s,2sband,0ian,1ce,1dea,4l,4s,3ntical,6fied,7y,6ty,2iot,1gnore,6d,1ii,1ll,3egal,3inois,3ness,1mage,5s,4ination,6e,2mediate,9ly,3igrants,7tion,2pact,3erial,3lement,9ed,3ortance,8t,4ssible,3ressed,7ion,8ve,4ove,7d,7ment,bs,6ing,1nc,3h,4es,3ident,3lude,7d,7s,6ing,3ome,4rporated,3rease,8d,8s,7ing,aly,5dible,9y,2deed,4pendence,at,4x,3ia,5n,6a,6s,4cate,8d,8s,4vidual,as,3onesia,3ustrial,8es,7y,2fection,3luence,9d,3o,4rmation,6ed,2itial,7ly,6tive,2jured,5ies,5y,2ner,3ocent,4vation,2put,2quiry,2sane,3ide,4ght,3pector,4iration,6ed,3tagram,5lled,5nce,6t,7ly,4ead,4itute,8ion,bs,4ructions,6ment,as,3urance,2tegrated,8ion,6ity,4llectual,6igence,at,4nded,5se,5t,6ion,4raction,5est,8ed,8ing,8s,5ior,5nal,6et,5vention,6iew,9s,3o,3roduce,9d,8tion,2vasion,3est,6ed,6igate,6ment,as,6ors,3ite,6d,3olve,7d,7ment,7s,6ing,1owa,1phone,1ran,3q,2eland,2ish,2on,1sis,2lam,5ic,4nd,6s,2olated,2rael,6i,2sue,5d,5s,1talian,4y,2em,4s,2s,3elf,0jack,4et,4son,3ob,2il,2mes,2n,3e,3uary,2pan,5ese,2son,2y,2zz,1ealous,3n,2ff,2nnifer,2rry,3sey,3usalem,2sus,2t,2wish,3s,1im,3my,1ob,3s,2e,2hn,4ny,4son,2in,4ed,4ing,4t,2ke,4s,2n,3athan,3es,2rdan,2se,4ph,3h,2urnal,7ist,as,5ey,2y,1udge,5s,4ment,2ice,2ly,2mp,4ed,4ing,2ne,3ior,2ry,2st,4ice,5n,0kansas,2te,1eep,4ing,4s,2lly,2n,3nedy,3tucky,2pt,2vin,2y,3s,1han,1ick,4ed,2d,3ding,3s,2lls,2m,2nd,4a,4s,3g,4dom,4s,2ss,2t,3chen,1nee,4s,3w,2ife,3ght,2ock,5ed,3w,4ing,4ledge,4n,4s,1ong,2rea,5n,0lab,3el,3or,5atory,4ur,2ck,2dies,3y,2id,2ke,2nd,4ed,4ing,4s,5cape,3e,3guage,8s,2p,3top,2rge,5ly,5r,5st,3ry,2s,3er,3t,2te,4ly,4r,4st,3in,3ter,2ugh,5ed,5ing,3nch,6ed,3ra,2w,3rence,3s,3yer,6s,2y,3er,2zy,1ead,4er,6s,7hip,4ing,4s,3f,3gue,3rn,5ed,5ing,3st,3ther,3ve,5s,4ing,2d,2e,2ft,2g,3acy,4l,5ly,3end,6ary,3islation,9ve,4timate,3s,2ngth,2o,2ss,4on,6s,2t,3s,3ter,6s,4ing,2vel,5s,2wis,1iberal,5ty,3rary,2cense,2e,3d,3s,3utenant,2fe,4style,4time,3t,2ght,5ing,5ning,5s,2ke,4d,4ly,4s,2mit,5ed,5s,2ncoln,3e,4s,3k,4ed,4s,2on,4s,2ps,2quid,2sa,3t,4ed,5n,6ed,6ing,4ing,4s,2t,3erally,6ry,6ture,3tle,2ve,4d,4r,5pool,4s,3ing,1oad,4ed,4s,3n,4s,2cal,4ted,5ion,8s,3k,4ed,2g,3ic,3o,2l,2ndon,3ely,3g,4er,5st,2ok,4ed,4ing,4s,3p,3se,2rd,2s,3e,3ing,3s,4es,3t,2t,3s,2ud,3is,5iana,2ve,4d,4ly,4r,4s,3ing,2w,3er,4st,2yal,1td,1uck,4y,2ke,2nch,2xury,1ying,2rics,0mac,3hine,7s,2d,3e,3rid,2gazine,3ic,5al,2il,3n,4ly,4stream,4tain,8ed,8ing,5enance,2jor,5ity,2ke,4r,4s,4up,3ing,2laysia,3e,4s,3l,2ma,2n,3age,6d,6ment,6r,7s,5ing,3chester,3ner,3ual,4facturer,3y,2p,3s,2r,3ch,3garet,4in,3ia,4e,4ne,4o,3k,4ed,5t,6ing,6s,4s,3riage,5ed,4y,3s,4hall,3tin,3y,4land,2sk,3s,4ive,3ter,6s,2tch,5es,3e,4rial,8s,3h,3t,4er,6s,4hew,3ure,2x,3imum,2y,3be,3or,1eal,4s,3n,4ing,4s,4t,4while,3sure,7d,7s,3t,2chanical,7sm,2dal,3ia,4cal,5ine,4um,2et,4ing,7s,4s,2lbourne,2mber,6s,7hip,3orial,6es,5y,2n,3tal,6ly,4ion,7ed,3u,2rcy,3ely,2ss,4age,7s,2t,3al,3ers,3hod,6s,3ro,5politan,2xican,5o,1iami,2chael,4igan,3rosoft,2d,3dle,3night,2ght,2ke,2le,4s,3itary,3k,3l,4er,4ion,7s,4s,2n,3d,4s,3e,4s,3i,4mum,4ng,4ster,8s,6ry,3nesota,3or,5ity,3ute,6s,2rror,2ss,4ed,4ing,5on,7s,5ssippi,4ouri,3take,7s,2tchell,2x,3ed,3ture,1obile,2de,4l,5s,4rate,5n,3ified,2m,3ent,6s,2nday,3ey,3itor,7ing,3ster,3th,5ly,5s,2od,3n,3re,2ral,3e,3gan,3ning,3tgage,2scow,3t,4ly,2ther,6s,3ion,4vation,3or,2unt,5ain,8s,5ed,3se,3th,2ve,4d,4ment,8s,4s,3ie,5s,4ng,1rs,1uch,2lti,5ple,2m,2nicipal,2rray,2scle,3eum,3ic,5al,3lim,6s,3t,2tual,1yself,3tery,0nah,2il,2me,4d,4s,2rrative,4ow,2sa,3ty,2tion,6al,6s,4ve,3ural,7ly,5e,2val,3y,1ba,1ear,4by,4ly,2cessarily,8y,3k,2ed,4ed,4s,2gative,3otiations,2ighborhood,8s,3ther,2lson,2rve,4ous,2t,3flix,3herlands,3work,7s,2utral,2ver,5theless,2w,3ly,3s,4paper,9s,2xt,1fl,1ice,3k,2geria,3ht,5mare,5s,2ne,1oble,3ody,2ise,2minated,2n,3e,3sense,2pe,2r,3mal,6ly,3th,5ern,2se,2t,3e,4d,4s,3hing,3ice,6d,2v,3el,4mber,2w,3here,1uclear,2mber,6s,3erous,2rse,4ing,2ts,0oak,1bama,2ject,6ive,6s,2served,2tain,6ed,2vious,7ly,1ccasion,8ally,8s,3upation,5ied,4r,5red,5s,2ean,2t,3ober,1dd,3s,1ff,3ense,6ive,4r,5ed,5ing,5s,3ice,6r,7s,6s,5ial,8ly,8s,2ten,1hio,1il,1kay,2lahoma,1ld,3er,4st,2iver,2ympic,7s,1nce,2e,3s,2going,2line,3y,2tario,3o,1pen,4ed,4ing,4s,3ra,5te,7d,6ing,7on,9al,9s,6or,8s,2inion,7s,2ponent,8s,4rtunity,4sed,5ite,7ion,2tion,6s,1range,2der,5ed,5s,3inary,2egon,2ganic,6sation,6zation,7ed,2igin,6al,8ly,2leans,1scar,1ther,5s,5wise,1ught,2r,3selves,2t,3come,3door,3er,3fit,3put,3side,4tanding,1ver,4all,4come,4night,4seas,1wn,3ed,4r,5s,6hip,3s,1xford,2ygen,0pace,3ific,3k,4age,4ed,2ge,4s,2id,3n,4ful,4t,5ed,5ing,8s,3r,2kistan,2lace,3m,2n,3el,3ic,3ts,2per,5s,2rallel,3ent,6s,3is,3k,4er,4ing,4s,3liament,3t,4ially,5cipants,9te,6ular,aly,5es,4ly,4ner,7s,8hip,4s,4y,2ss,4age,4ed,5nger,9s,5s,4ing,5on,3t,2t,3ch,3ent,3h,3ience,6t,7s,3rick,3tern,7s,2ul,2y,3ing,3ment,7s,3s,1eace,5ful,3k,2n,3alty,3nsylvania,3sion,2ople,6s,2r,3cent,7age,5ption,3fect,7ly,4orm,7ance,bs,7ed,7ing,3haps,3iod,6s,3manent,4ission,5t,3ry,3son,6al,8ity,8ly,6nel,6s,4pective,2t,3er,3ition,1hase,2il,4adelphia,4ip,6pines,4osophy,2oenix,3ne,5s,3to,5graph,aer,as,ay,5s,2rase,2ysical,8ly,6ian,6s,1iano,2c,3k,4ed,4ing,4s,3ture,7s,2e,3ce,5s,2lot,2n,3k,2pe,2t,3ch,2zza,1lace,5d,5s,3in,3n,4e,5t,4ned,5ing,4s,4t,5s,3stic,3te,5s,4form,8s,3y,4ed,5r,6s,4ing,4offs,4s,2easant,5e,6d,5ure,3nty,2ot,2us,1ocket,2em,3t,4ry,2int,5ed,5ing,5s,2land,3e,3ice,5ies,5y,4sh,4tical,7ians,7s,3l,4ution,2ol,3r,2p,3e,3ular,7ity,6tion,as,2rt,4ion,4land,4rait,2sition,8s,6ve,3session,4ibility,6le,7y,3t,4ed,5r,4ing,4s,2tential,9ly,2und,5s,2verty,2wder,3er,5ed,5ful,5s,1ractical,9ly,7e,8s,3ise,3y,4er,2e,3cious,5sely,3fer,6red,3gnancy,7t,3mier,5um,3paration,6e,7d,6ing,3sence,6t,7ation,7ed,7s,5rve,4ident,9ial,4s,5ure,3tend,4ty,3vent,7ion,4ious,8ly,2ice,5s,3de,3est,3marily,6y,4e,3nce,6ss,5ipal,7le,9s,4t,5ed,5ing,3or,5ity,3son,6er,8s,3vacy,5te,4ilege,3ze,2o,3bably,4lem,7s,3cedure,9s,5ed,5ss,7es,7ing,3duce,7d,7r,8s,7s,6ing,6t,7ion,8ve,7s,3fessional,7or,4ile,5t,6s,3gram,7me,8ing,7s,5ess,8ive,3ject,7s,3minent,5se,7d,7s,4ote,6ing,7on,3of,3per,6ly,6ties,7y,4osal,8s,6ed,3tect,7ed,7ing,8on,5in,5st,7s,3ud,3ve,5d,5n,4ide,7d,7s,6ing,5nce,1sychology,1ub,3lic,6ation,bs,6ly,5shed,7ing,2ll,4ed,4ing,2mp,2nch,3ishment,3k,2rchase,8d,3e,3ple,4ose,7s,3sue,2sh,4ed,4ing,2t,3s,3ting,0qualified,6y,5ty,3rter,7s,2een,5sland,3st,5ion,8s,2ick,5ly,3et,3t,4e,2ote,5d,5s,0race,4s,3ial,4ng,4sm,2dar,3iation,4cal,4o,2id,3l,4road,4way,3n,3se,5d,4ing,2lly,2m,2n,3dom,3ge,5rs,4ing,3k,4ed,4ing,4s,2pid,5ly,2re,4ly,2te,4d,4s,3her,3ing,6s,4o,2w,2y,1each,5ed,5ing,4tion,8s,3d,4er,6s,4ing,4s,4y,3l,4ise,5ty,5ze,7d,4ly,3r,3son,6able,6s,2call,3eive,7d,7s,6ing,4nt,6ly,4ption,3ipe,3ognition,7ze,9d,4mmend,9ed,4rd,6ed,6ing,6s,4ver,7ed,7y,2d,3uce,6d,5ing,5tion,2fer,5ence,9s,5red,6ing,5s,3lect,3orm,3ugees,4se,6d,2gard,6ed,6ing,6less,6s,3ime,4on,6al,6s,4ster,8ed,6ration,3ret,3ular,7ly,6tion,as,7ory,2jected,2late,6d,5ing,6on,8s,9hip,6ve,8ly,8s,4x,3ease,7d,7s,4vant,3iable,4ef,4gion,7us,3y,2main,6ed,6ing,6s,4rkable,3ember,8ed,3ind,6s,3ote,4val,5e,6d,5ing,2nt,2p,3air,3eat,6ed,8ly,3lace,7d,7ment,4ied,4y,3ort,6ed,7r,6ing,6s,3resent,9ed,9ing,9s,3ublic,8an,as,4tation,2quest,7ed,7s,4ire,7d,7ment,bs,7s,2scue,3earch,8ers,4rve,7s,3idence,7t,8ial,8s,4st,6ance,3olution,4rt,4urce,8s,3pect,7ive,aly,4ond,7ed,6se,8s,7ible,3t,4aurant,as,4ricted,8ions,3ult,6ed,6ing,6s,2tail,3ired,6ment,3urn,6ed,6ing,6s,2veal,6ed,6s,4nge,5ue,4rse,3iew,6ed,6s,3olution,2ward,1ice,3h,4ard,3k,2d,3e,3iculous,4ng,2ght,5s,2ng,4s,2o,2p,2se,3ing,3k,4s,2ver,5s,1oad,4s,2b,3ert,3in,5son,3ot,2ck,4et,4s,2ger,2le,4s,3l,4ed,4ing,4s,2man,5ce,5tic,3e,2n,2of,3m,4s,3t,4s,2se,3s,2ugh,5ly,3nd,5s,3te,5s,4ine,2w,2y,3al,1ubber,2de,2gby,2in,4ed,2le,4d,4s,3ing,2n,3ning,3s,2ral,2sh,3sell,4ia,6n,1yan,0sacred,4ifice,2d,2fe,4ly,4ty,2id,3nt,2ke,2lary,3e,4s,3t,2m,3e,3ple,6s,3uel,2n,3d,4y,3ta,2rah,2t,3ellite,3isfied,3urday,2uce,3di,2ve,4d,3ing,6s,2w,2y,3ing,3s,1cale,3red,4y,2enario,4e,5s,2hedule,8d,4me,3ool,6s,2ience,7s,5tific,7st,9s,2ope,3re,5d,5s,4ing,3tland,4t,5ish,2reaming,4en,3ipt,1ea,3l,3n,3rch,6ing,3son,6s,3t,4s,4tle,2c,3ond,6ary,6s,3ret,6ary,6s,3tion,7s,4or,3ure,6d,5ities,7y,2e,3d,4s,3ing,3k,4ing,3m,4ed,4s,3n,3s,2gment,2lect,6ed,6ion,3f,3l,4ing,2mi,2nate,5or,3d,4ing,3ior,3se,4itive,3t,4ence,2parate,8d,3t,4ember,2quence,2rial,4es,4ous,7ly,3ve,5d,5r,5s,4ice,7s,5ng,2ssion,7s,2t,3s,3ting,7s,4le,6d,6ment,2ven,5th,4ral,5e,1hadow,3ke,3ll,3me,3pe,5d,3re,5d,5s,4ing,4p,2e,3d,3ep,4t,3ll,4ter,2ield,3ft,3p,4ping,4s,3rt,5s,2ock,5ed,3e,4s,3p,4ping,4s,3re,4t,5er,5ly,3ts,3uld,6er,3w,4ed,5r,4ing,4n,4s,2ut,1ick,2de,4s,2ght,3n,4al,6s,5ture,4ed,4ificant,5ng,4s,2lence,5t,3ly,3ver,2milar,7ly,3on,3ple,5y,2n,3ce,3g,4apore,4er,4ing,4le,6s,3k,2r,2ster,6s,2t,3e,4s,3ting,3uated,6ion,9s,2x,3th,2ze,4d,1kill,5s,3n,3p,2y,1lavery,2eep,5ing,2ide,3ght,6ly,3p,2ow,4ly,1mall,5er,3rt,2ell,2ile,3th,2oke,4ing,3oth,1nake,3p,2ow,1occer,3ial,6ist,4ety,2ft,4ware,2il,2lar,3d,4ier,7s,3e,4ly,3id,3o,3ution,8s,3ve,2me,4body,4how,4one,4thing,5imes,4what,6ere,2n,3g,4s,3s,3y,2on,4er,2rry,3t,4s,2ught,3l,4s,3nd,5s,3rce,6s,3th,5ern,2viet,1pace,5s,3in,3nish,3re,2eak,5er,7s,5ing,5s,3cial,7ist,5es,5fic,8ally,4trum,3ech,4d,3ll,3nd,5ing,4t,2ider,3n,3rit,6ual,2lit,2oke,5n,3nsored,3rt,5s,3t,4s,4ted,2read,6ing,3ing,6s,2y,1quad,4re,1tability,4le,3dium,3ff,3ge,5s,3nd,5ard,8s,5ing,5s,4ley,3r,4s,4t,5ed,5ing,5s,3te,5d,5ment,9s,5s,4ion,7s,5stics,4s,4us,3y,4ed,4ing,4s,2eady,4l,5ing,4m,3el,3m,3p,4hen,4ped,4s,3ve,5n,3wart,2ick,3ll,2ock,5s,3le,5n,3mach,3ne,5s,3od,3p,4ped,5ing,4s,3rage,4e,5s,4ies,4m,4y,2raight,4nge,7r,4tegic,8es,7y,3eam,6ing,4et,6s,4ngth,4ss,4tch,3ict,4ke,6s,5ing,4ng,3ong,6er,6ly,3uck,5ture,9s,4ggle,7ing,2uck,3dent,7s,4ied,6s,5o,4y,5ing,3ff,3nning,2yle,5s,1ub,3ject,7s,3mit,6ted,3sequent,aly,4tance,7tial,2cceed,5ss,7ful,aly,3h,3ks,2dden,6ly,2e,2ffer,6ed,6ing,4icient,2gar,3gest,7ed,7ing,8on,as,7s,2it,4able,4s,2m,3mary,4er,4it,2n,3day,2per,5ior,3plied,7s,5y,4ort,7ed,8rs,7ing,7s,5se,7d,3reme,2re,4ly,3face,3gery,3prise,8d,7ing,3rounded,8ing,3vey,4ival,6e,7d,2san,3pect,5nded,6sion,3tainable,7ed,1wear,3den,4ish,3et,2im,4ming,3ng,3ss,3tch,4zerland,2ord,1ydney,2mbol,3ptoms,2ndrome,2ria,2stem,6s,0table,5s,2g,2il,2ke,4n,4s,3ing,2le,4nt,6ed,3k,4ed,4ing,4s,3l,2nk,4s,2p,3e,2rget,6ed,6s,2sk,4s,3te,2ught,2x,3es,3i,2ylor,1ea,3ch,5er,7s,5ing,3m,4s,3r,4s,2ch,4nical,6que,9s,5ologies,9y,2d,2en,3th,2lephone,4vision,3l,4ing,4s,2mperature,bs,4le,4orary,2n,3d,3nessee,4is,3sion,2rm,4inal,4s,3rible,5tory,4or,6ism,8ts,4y,2st,4ed,4ing,4s,2xas,3t,4s,1hailand,3n,4k,5s,3t,4s,2e,3ater,5re,3ir,3m,4e,5s,4selves,3n,3ories,5y,3rapy,4e,5fore,3se,3y,2ick,3n,4g,5s,4k,5ing,5s,3rd,4ty,3s,2o,3mas,4pson,3se,3ugh,6t,7s,4sand,8s,2read,5t,6ened,8ing,6s,4e,4w,3oat,4ugh,7out,4w,5ing,5n,2ursday,3s,1icket,6s,2e,3d,3s,2ger,3ht,2ll,2m,3e,4s,3ing,2ny,2p,3s,2red,2ssue,2tle,5s,1obacco,2day,2gether,2ilet,2kyo,2ld,2m,3orrow,2n,3e,3gue,3ight,3s,3y,2o,3k,3l,4s,2p,3ic,5s,2ronto,2tal,5ly,2uch,5ed,5ing,3gh,3r,4ism,6t,4nament,2ward,6s,3er,3n,4s,2xic,2y,3s,1race,4k,5ing,5s,3de,4ing,5tion,9al,3ffic,3il,5er,4n,5ed,5ing,5s,3nsaction,bs,5fer,8red,5it,7ion,5lation,5mission,5port,3p,4ped,3sh,3vel,6ing,2easury,4t,5ed,5ing,5ment,5y,3e,4s,3nd,5s,2ial,5s,3bute,3ck,3ed,4s,3gger,3p,4le,4s,2oops,3uble,2uck,5s,3e,3ly,3mp,3st,5ed,3th,2y,3ing,1ube,2esday,2ne,3nel,2rkey,4ish,3n,4ed,5r,4ing,4s,1welve,3nty,2ice,3n,3st,3tter,2o,1ype,4s,3ical,7ly,0ugh,1kraine,1ltimate,8ly,3ra,1nable,2cle,2der,5ground,5stand,7ood,2employment,3xpected,2iform,3on,5s,3que,3t,4ed,4s,4y,3versal,7e,7ities,9y,2known,2less,3ike,6ly,2til,2usual,1pcoming,2date,6d,6s,2grade,2on,2per,2s,3et,1rban,1sa,3ge,2e,3d,3ful,3less,3r,4s,3s,2ing,2ual,5ly,1tah,2ility,0vacation,2lid,3ley,3uable,4e,5s,2n,2riety,4ous,3y,2st,1egas,2hicle,7s,2nture,3ue,2rsion,7s,4us,3y,2ssel,6s,2teran,7s,1ia,2ce,3tim,6s,4oria,6y,2deo,5s,2etnam,3w,4ed,5rs,4s,2lla,5ge,2olence,6t,2rginia,3tual,7ly,3us,2sible,4on,4t,5ed,5ing,5ors,5s,3ual,2tal,1oice,5s,2l,3ume,6s,4nteer,9s,2te,4d,4rs,4s,3ing,1ulnerable,0wage,4s,2it,4ed,4ing,2ke,2les,3k,4ed,5r,4ing,4s,3l,4s,3ter,2nna,3t,4ed,4ing,4s,2r,3d,3m,3ning,3rant,4en,4iors,3s,2s,3h,4ington,3te,5d,2tch,5ed,5ing,3er,5s,2ve,4s,2y,3ne,3s,1eak,4ness,3lth,6y,3pon,6s,3r,4ing,3ther,2b,3site,7s,2dding,3nesday,2ek,4end,4ly,4s,2ight,3rd,2lcome,3fare,3l,4s,2nt,2re,2st,4ern,2t,1hat,4ever,2eel,5s,3n,4ever,3re,5as,5ver,3ther,2ich,3le,4st,3te,2o,3ever,3le,3m,3se,2y,1ide,4ly,4r,4spread,2fe,2ld,4life,3l,4iam,7s,5ng,3son,2n,3d,4ow,6s,4s,3e,3g,4s,3ner,6s,4ing,3s,3ter,2re,4less,2sconsin,3dom,3e,3h,4es,2th,4in,4out,3ness,7es,1oke,2lf,2man,3en,2n,3der,6ed,6ful,6ing,2od,4en,4s,2rd,4s,3e,3k,4ed,5r,6s,4ing,4s,3ld,5s,5wide,3n,3ried,4y,3se,4hip,4t,3th,5y,2uld,3nd,5ed,2w,1rap,2ight,3te,5r,6s,5s,4ing,4ten,2ong,3te,0xbox,0yard,4s,1ea,3h,3r,4s,2llow,2p,2s,3terday,2t,1oga,2rk,2u,3ng,5er,3r,4s,5elf,3th,4ube,0zealand,2ro,1one';
+let DICT = null;
+const dict = () => { if (DICT) return DICT; DICT = []; let prev = ''; for (const e of WORDS.split(',')) { prev = prev.slice(0, parseInt(e[0], 36)) + e.slice(1); DICT.push(prev); } for (const c of Object.values(CATS)) for (const l of [1, 2, 3]) for (const w of c[l].split(' ')) if (!DICT.includes(w)) DICT.push(w); return DICT; };
+const FREQ = 'etaoinsrhldcumfpgwybvkxjqz';
+
+/* ---------- settings ---------- */
+const K = 'closet-hangman';
+const cfg = Object.assign({ mode: 'cpu', lvl: 'easy', cat: 'mixed', n: 1, names: ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6'], ai: { you: 0, cpu: 0 } }, store.get(K, {}));
+const saveCfg = () => store.set(K, cfg);
+const MAXMISS = { easy: 8, med: 7, hard: 6 };
+const COLS = ['#1f5bd8', '#d63c2a', '#1d7a46', '#b35a10', '#7b3fc4', '#0f7f8a'];
+let S = null, ON = null, GUEST = null, myWord = '', marks = new Set();
+
+/* ---------- the game ---------- */
+function players() {
+  if (ON) return S ? S.players : [];
+  return cfg.names.slice(0, cfg.n).map((nm, i) => ({ name: nm || 'Player ' + (i + 1), uid: 'local', score: S && S.players[i] ? S.players[i].score : 0 }));
+}
+function newMatch() { S = null; S = { mode: cfg.mode, lvl: cfg.lvl, cat: cfg.cat, players: ON ? (S ? S.players : []) : players(), round: 0, phase: 'wait' }; if (!ON) newRound(); else { S.players = ON.keep || []; ON.keep = null; draw(); } }
+function guessers() { return S.players.map((_, i) => i).filter(i => i !== S.picker); }
+function newRound() {
+  $('over').hidden = true; marks = new Set();
+  const P = S.players, round = S.round++;
+  Object.assign(S, { gid: Math.random().toString(36).slice(2, 9), got: [], miss: 0, max: MAXMISS[S.lvl], word: '', hint: '', last: null, result: null, by: -1, picker: -1, turn: 0 });
+  if (S.mode === 'ai') { Object.assign(S, { phase: 'len', len: +(cfg.len || 5), pat: [], tried: [], cpuMiss: 0, ask: null, notWords: [] }); draw(); return; }
+  if (S.mode === 'pick') {
+    S.picker = P.length >= 2 ? round % P.length : -1;
+    S.phase = 'set';
+  } else {
+    const keys = S.cat === 'mixed' ? Object.keys(CATS) : [S.cat], key = keys[Math.floor(Math.random() * keys.length)];
+    const pool = CATS[key][LVI[S.lvl]].split(' '), recent = (store.get(K + '-recent', [])), fresh = pool.filter(w => !recent.includes(w));
+    S.word = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length || pool.length))];
+    store.set(K + '-recent', [S.word, ...recent].slice(0, 40));
+    S.hint = CATS[key][0]; S.phase = 'play';
+  }
+  const g = guessers(); S.turn = g.length ? g[round % g.length] : 0;
+  draw();
+}
+const letters = w => [...new Set(w.replace(/[^a-z]/g, ''))];
+function guess(L) {
+  if (S.phase !== 'play' || S.mode === 'ai' || !/^[a-z]$/.test(L) || S.got.includes(L)) return;
+  const by = S.turn, n = [...S.word].filter(c => c === L).length, multi = S.players.length > 1;
+  S.got.push(L); S.last = { by, L, n };
+  if (n) {
+    if (multi) S.players[by].score += n;
+    if (letters(S.word).every(c => S.got.includes(c))) { S.phase = 'over'; S.result = 'win'; S.by = by; if (multi) S.players[by].score += 3; }
+  } else if (++S.miss >= S.max) { S.phase = 'over'; S.result = 'lose'; if (S.picker >= 0) S.players[S.picker].score += 5; }
+  if (S.phase === 'play') { const g = guessers(), i = g.indexOf(S.turn); S.turn = g[(i + 1) % g.length]; }
+  if (S.phase === 'over') { if (!multi) { const t = store.get(K + '-tally', { w: 0, l: 0 }); t[S.result === 'win' ? 'w' : 'l']++; store.set(K + '-tally', t); } setTimeout(showEnd, 900); }
+  draw(true);
+}
+function cleanWord(w) { return String(w || '').toLowerCase().replace(/[^a-z' -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24); }
+function setWord(w, hint) {
+  if (S.phase !== 'set') return false;
+  w = cleanWord(w); if (letters(w).length < 2) return false;
+  S.word = w; S.hint = String(hint || '').trim().slice(0, 30) || 'Secret word'; S.phase = 'play';
+  draw(); return true;
+}
+
+/* ---------- the computer guesses your word ---------- */
+function candidates() {
+  const L = S.len, pat = S.pat;
+  return dict().filter(w => w.length === L && !S.notWords.includes(w) && [...w].every((c, i) => pat[i] ? c === pat[i] : !S.tried.includes(c)));
+}
+function nextAsk() {
+  const open = FREQ.split('').filter(c => !S.tried.includes(c)), lv = S.lvl, known = S.pat.filter(Boolean).length;
+  if (!open.length) return null;
+  if (lv === 'easy') return { t: 'letter', L: open[Math.floor(Math.random() * Math.min(3, open.length))] };
+  const cand = candidates();
+  if (cand.length && (lv === 'hard' ? cand.length <= 2 : cand.length === 1 && known >= S.len / 2)) return { t: 'word', w: cand[0] };
+  const pool = cand.length ? cand : dict().filter(w => w.length === S.len && ![...w].some(c => S.tried.includes(c) && !S.pat.includes(c)));
+  const cnt = {}; for (const w of pool) for (const c of new Set(w)) if (!S.tried.includes(c)) cnt[c] = (cnt[c] || 0) + 1;
+  const ranked = open.slice().sort((a, b) => (cnt[b] || 0) - (cnt[a] || 0) || FREQ.indexOf(a) - FREQ.indexOf(b));
+  return { t: 'letter', L: lv === 'med' && ranked.length > 1 && Math.random() < .25 ? ranked[1] : ranked[0] };
+}
+function aiStart() { S.phase = 'ai'; S.pat = Array(S.len).fill(''); S.tried = []; S.cpuMiss = 0; S.notWords = []; S.ask = nextAsk(); marks = new Set(); cfg.len = S.len; saveCfg(); draw(); }
+function aiAnswer(yes) {
+  const a = S.ask; if (!a || S.phase !== 'ai') return;
+  if (a.t === 'word') {
+    if (yes) { S.pat = [...a.w]; return aiEnd('cpu'); }
+    S.notWords.push(a.w); S.cpuMiss++;
+  } else {
+    S.tried.push(a.L);
+    if (yes && marks.size) for (const i of marks) S.pat[i] = a.L; else S.cpuMiss++;
+  }
+  marks = new Set();
+  if (S.pat.every(Boolean)) return aiEnd('cpu');
+  if (S.cpuMiss >= 6) return aiEnd('you');
+  S.ask = nextAsk(); if (!S.ask) return aiEnd('you');
+  draw(true);
+}
+function aiEnd(who) { S.phase = 'over'; S.result = who; cfg.ai[who]++; saveCfg(); draw(true); setTimeout(showEnd, 700); }
+
+/* ---------- drawing ---------- */
+const PARTS = ['<circle class="pt" cx="140" cy="62" r="17"/>', '<path class="pt" d="M140 79v52"/>', '<path class="pt" d="M140 92l-22 20"/>', '<path class="pt" d="M140 92l22 20"/>', '<path class="pt" d="M140 131l-18 30"/>', '<path class="pt" d="M140 131l18 30"/>', '<path class="pt" style="stroke-width:3.5" d="M133 58v1M147 58v1"/>', '<path class="pt" style="stroke-width:3" d="M133 71q7 -6 14 0"/>'];
+function manSVG(miss, max, fresh) {
+  const shown = Math.round(miss * PARTS.length / max);
+  const prevShown = Math.round(Math.max(0, miss - 1) * PARTS.length / max);
+  return `<svg class="man" viewBox="0 0 200 210" aria-label="${miss} of ${max} misses"><path class="pt" d="M24 196h100M50 196V18h90v27"/>${PARTS.slice(0, shown).map((p, i) => fresh && i >= prevShown ? p.replace('class="pt"', 'class="pt new"') : p).join('')}</svg>`;
+}
+function wordHTML(chars, show, opts = {}) {
+  const words = []; let cur = [];
+  chars.forEach((c, i) => { if (c === ' ') { words.push(cur); cur = []; } else cur.push([c, i]); });
+  words.push(cur);
+  const longest = Math.max(...words.map(w => w.length)), wv = Math.max(20, Math.min(42, Math.floor(((($('board').clientWidth || 340) - (innerWidth >= 560 ? 200 : 0)) - 8) / Math.max(longest, 6) - 6)));
+  return `<div class="word" style="--w:${wv}px">${words.map(w => `<div class="wd">${w.map(([c, i]) => /[a-z]/.test(c) || c === '_' ? `<span data-i="${i}" class="${opts.cls ? opts.cls(i) : ''}">${show(c, i)}</span>` : `<span style="border:0">${esc(c)}</span>`).join('')}</div>`).join('')}</div>`;
+}
+const KB = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+function kbHTML(got, word, on) {
+  return `<div class="kb${on ? '' : ' off'}" id="kb">${KB.map(r => `<div class="r">${[...r].map(c => { const g = got.includes(c), hit = g && word.includes(c); return `<button type="button" data-l="${c}" class="${g ? (hit ? 'hit' : 'no') : ''}" ${g || !on ? 'disabled' : ''} aria-label="${c.toUpperCase()}">${c.toUpperCase()}</button>`; }).join('')}</div>`).join('')}</div>`;
+}
+const tokHTML = i => `<span class="tok" aria-hidden="true"><i style="background:${COLS[i % 6]}">${esc((S.players[i] || {}).name || '?').slice(0, 1).toUpperCase()}</i></span>`;
+function myIndex() { return GUEST ? S.players.findIndex(p => p.uid === GUEST.R.me) : -1; }
+function canGuess() {
+  if (!S || S.phase !== 'play') return false;
+  if (GUEST) return myIndex() === S.turn;
+  return !ON;
+}
+function draw(fresh) {
+  if (!S) return;
+  const multi = S.players.length > 1, me = myIndex();
+  /* top: scores */
+  if (S.mode === 'ai') $('top').innerHTML = `<div class="stat"><div><small>You stumped it</small><b>${cfg.ai.you}</b></div><div><small>Computer got it</small><b>${cfg.ai.cpu}</b></div></div>`;
+  else if (multi) $('top').innerHTML = `<div class="scores">${S.players.map((p, i) => `<div class="chip${S.phase === 'play' && S.turn === i ? ' on' : ''}" style="--pc:${COLS[i % 6]}">${tokHTML(i)}<span class="nm">${esc(p.name)}${i === S.picker ? ' ✎' : ''}</span><b class="sc">${p.score}</b></div>`).join('')}</div>`;
+  else if (!ON) { const t = store.get(K + '-tally', { w: 0, l: 0 }); $('top').innerHTML = `<div class="stat"><div><small>Words solved</small><b>${t.w}</b></div><div><small>Missed</small><b>${t.l}</b></div></div>`; }
+  else $('top').innerHTML = '';
+  const el = $('board'); let h = '', below = '', status = '';
+  const pn = i => i >= 0 && S.players[i] ? S.players[i].name : 'Someone';
+  if (S.phase === 'wait') {
+    h = `<div class="card2"><h2>Waiting for players</h2><p>${S.players.length ? S.players.map(p => esc(p.name)).join(', ') + (S.players.length === 1 ? ' is' : ' are') + ' in.' : 'Scan the code on the side to join from a phone.'}</p>${!GUEST ? `<button class="btn primary" id="go" type="button" ${S.players.length >= (S.mode === 'pick' ? 2 : 1) ? '' : 'disabled'}>Start the game</button>${S.mode === 'pick' && S.players.length < 2 ? '<p>Someone picks the word needs 2 or more players.</p>' : ''}` : '<p>The game starts when the host taps Start.</p>'}</div>`;
+  } else if (S.phase === 'set') {
+    const mine = GUEST ? me === S.picker : !ON;
+    if (mine) h = `<div class="card2"><h2>${S.picker >= 0 && !GUEST ? esc(pn(S.picker)) + ', pick' : 'Pick'} a secret word</h2><p>Don't let the guessers see!</p><input id="sw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="24" placeholder="Secret word" aria-label="Secret word"><input id="sh" type="text" maxlength="30" placeholder="Hint, like: an animal (optional)" aria-label="Hint" style="font-size:16px;font-weight:600;letter-spacing:0"><label style="font-weight:700;font-size:14px;color:var(--soft)"><input type="checkbox" id="peek" style="width:auto;min-height:0"> Show the word</label><p class="jerr" id="swerr"></p><div class="row"><button class="btn primary" id="swgo" type="button">Hide it and start</button></div></div>`;
+    else h = `<div class="card2"><h2>${esc(pn(S.picker))} is picking a word…</h2><p>No peeking at their screen!</p></div>`;
+  } else if (S.phase === 'len') {
+    h = `<div class="card2"><h2>Think of a secret word</h2><p>Don't tell! How many letters does it have?</p><div class="len"><button type="button" id="lm" aria-label="Fewer letters">&minus;</button><b id="lv">${S.len}</b><button type="button" id="lp" aria-label="More letters">+</button></div>${wordHTML(Array(S.len).fill('_'), () => '')}<div class="row"><button class="btn primary" id="lgo" type="button">My word is ready</button></div></div>`;
+  } else if (S.mode === 'ai') {
+    const a = S.ask, over = S.phase === 'over';
+    h = `<div class="hm">${manSVG(S.cpuMiss, 6, fresh)}<div><p class="cat">The computer is guessing</p>${wordHTML(S.pat.map(c => c || '_'), c => c === '_' ? '' : c, { cls: i => !over && a && a.t === 'letter' && !S.pat[i] ? (marks.has(i) ? 'mark' : 'tap') : '' })}<p class="missed">${S.tried.filter(c => !S.pat.includes(c)).map(c => `<s>${c.toUpperCase()}</s>`).join(' ')}</p></div></div>`;
+    if (!over && a) below = a.t === 'letter'
+      ? `<p class="qask">Is there <b>${a.L.toUpperCase()}</b> in your word?</p><p style="text-align:center;margin:4px 0 10px;color:var(--soft);font-weight:600">If yes, tap every blank where ${a.L.toUpperCase()} goes, then tap Done.</p><div class="row"><button class="btn" id="ano" type="button">No ${a.L.toUpperCase()}</button><button class="btn primary" id="ayes" type="button" ${marks.size ? '' : 'disabled'}>Done</button></div>`
+      : `<p class="qask">Is your word <b>${a.w.toUpperCase()}</b>?</p><div class="row" style="margin-top:10px"><button class="btn" id="ano" type="button">No</button><button class="btn primary" id="ayes" type="button">Yes!</button></div>`;
+    status = over ? (S.result === 'cpu' ? 'The computer got it!' : 'You stumped the computer!') : `The computer has missed ${S.cpuMiss} of 6.`;
+  } else {
+    const over = S.phase === 'over', word = [...S.word];
+    const shown = GUEST && !over ? [...(S.shown || '')] : word.map(c => /[a-z]/.test(c) && !S.got.includes(c) && !over ? '_' : c);
+    h = `<div class="hm">${manSVG(S.miss, S.max, fresh)}<div><p class="cat">${esc(S.hint)}${S.picker >= 0 ? ` · picked by ${esc(pn(S.picker))}` : ''}</p>${wordHTML(shown, (c, i) => c === '_' ? '' : c, { cls: i => over && S.result === 'lose' && !S.got.includes(word[i]) ? 'lost' : '' })}<p class="missed">${S.got.filter(c => !(S.hits || S.word).includes(c)).map(c => `<s>${c.toUpperCase()}</s>`).join(' ')}</p></div></div>`;
+    if (GUEST && me === S.picker && myWord && !over) h += `<p class="cat" style="margin-top:12px">Your word: ${esc(myWord.toUpperCase())}</p>`;
+    const on = canGuess();
+    if (!(ON && !GUEST) && !(GUEST && me === S.picker)) below = kbHTML(S.got, S.hits || S.word, on);
+    const L = S.last, who = L ? (L.by === me && GUEST ? 'You' : multi ? pn(L.by) : 'You') : '';
+    if (over) status = S.result === 'win' ? (multi ? `${pn(S.by)} solved it!` : 'You got it!') : `Out of guesses. The word was ${(S.word || '').toUpperCase()}.`;
+    else status = (L ? (L.n ? `${who} found ${L.n} ${L.L.toUpperCase()}${L.n > 1 ? "'s" : ''}! ` : `No ${L.L.toUpperCase()}. `) : '') + (multi ? (GUEST && me === S.turn ? 'Your turn!' : `${pn(S.turn)}'s turn.`) : 'Pick a letter.');
+  }
+  el.innerHTML = h; $('below').innerHTML = below; $('status').textContent = status;
+  $('status').style.color = S.phase === 'play' && multi ? COLS[S.turn % 6] : '';
+  wire();
+  if (ON) pub();
+  if (GUEST) $('gtxt').textContent = `Room ${GUEST.R.code} · ` + (me >= 0 ? `You're ${S.players[me].name}` : "You're watching");
+  syncPanel();
+}
+function showEnd() {
+  if (!S || S.phase !== 'over') return;
+  const multi = S.players.length > 1, me = myIndex();
+  let t, s;
+  if (S.mode === 'ai') { t = S.result === 'cpu' ? 'The computer got it!' : 'You stumped it!'; s = S.result === 'cpu' ? `Your word was ${S.pat.join('').toUpperCase()}.` : 'Six misses. Great word!'; }
+  else if (S.result === 'win') { t = multi ? (GUEST && me === S.by ? 'You solved it!' : `${S.players[S.by].name} solved it!`) : 'You got it!'; s = `The word was ${S.word.toUpperCase()}.`; }
+  else { t = 'Out of guesses'; s = `The word was ${S.word.toUpperCase()}.` + (S.picker >= 0 ? ` ${S.players[S.picker].name} gets 5 points.` : ''); }
+  $('wt').textContent = t; $('wt').style.color = (S.result === 'win' || S.result === 'you') ? 'var(--good)' : 'var(--bad)';
+  $('ws').textContent = s; $('look').textContent = 'See board'; $('again').textContent = 'Next word'; $('again').disabled = false;
+  $('again').hidden = GUEST && me < 0;
+  $('over').hidden = false;
+}
+function wire() {
+  const on = (id, f) => { const b = $(id); if (b) b.addEventListener('click', f); };
+  on('go', () => { if (S.players.length) newRound(); });
+  on('lm', () => { S.len = Math.max(2, S.len - 1); draw(); });
+  on('lp', () => { S.len = Math.min(14, S.len + 1); draw(); });
+  on('lgo', aiStart);
+  on('ano', () => aiAnswer(false));
+  on('ayes', () => aiAnswer(true));
+  const kb = $('kb'); if (kb) kb.addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b && !b.disabled) act(b.dataset.l); });
+  if (S.mode === 'ai' && S.phase === 'ai') $('board').querySelectorAll('.word span[data-i]').forEach(sp => sp.addEventListener('click', () => { const i = +sp.dataset.i; if (S.pat[i] || !S.ask || S.ask.t !== 'letter') return; marks.has(i) ? marks.delete(i) : marks.add(i); draw(); }));
+  const sw = $('sw');
+  if (sw) {
+    $('peek').addEventListener('change', e => { sw.type = e.target.checked ? 'text' : 'password'; });
+    const go = () => {
+      const w = cleanWord(sw.value);
+      if (letters(w).length < 2) { $('swerr').textContent = 'Type a word with at least 2 letters.'; return; }
+      if (GUEST) { myWord = w; GUEST.send('w', JSON.stringify({ w, h: $('sh').value })); $('swgo').disabled = true; $('swgo').textContent = 'Sent!'; }
+      else setWord(w, $('sh').value);
+    };
+    $('swgo').addEventListener('click', go); sw.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    setTimeout(() => sw.focus(), 50);
+  }
+}
+function act(L) { if (GUEST) { if (canGuess()) GUEST.send('g', L); } else if (canGuess()) guess(L); }
+addEventListener('keydown', e => {
+  if (e.target.closest('input') || e.metaKey || e.ctrlKey || e.altKey || !S) return;
+  const L = e.key.toLowerCase();
+  if (/^[a-z]$/.test(L) && S.phase === 'play' && !S.got.includes(L)) act(L);
+});
+
+/* ---------- panel ---------- */
+$('panel').innerHTML = `
+  <div class="row"><button class="btn primary" id="new" type="button">New word</button></div>
+  <div><span class="lbl">Who picks the word?</span>${seg('mode', [['cpu', 'Computer'], ['pick', 'A player'], ['ai', 'You', 'computer guesses']], cfg.mode)}</div>
+  <div id="lvlBox"><span class="lbl" id="lvlLbl">Level</span>${seg('lvl', [['easy', 'Easy'], ['med', 'Medium'], ['hard', 'Hard']], cfg.lvl)}</div>
+  <div id="catBox"><span class="lbl">Category</span><select id="cat">${[['mixed', 'Mix of everything'], ...Object.entries(CATS).map(([k, v]) => [k, v[0]])].map(([k, n]) => `<option value="${k}"${cfg.cat === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+  <div id="plBox"><span class="lbl">Players on this device</span>${seg('np', [1, 2, 3, 4, 5, 6].map(n => [String(n), String(n)]), cfg.n)}<div class="pnames" id="pnames" style="margin-top:8px"></div></div>
+  <button class="linkbtn" id="reset" type="button">Reset the score</button>
+  <div class="onl" id="onl"><span class="lbl">Play on phones</span>
+    <div id="offBox"><p>Put this screen on the TV. Up to 6 players join from their phones, and the word-picker types the secret word on their own phone.</p>
+      <button class="btn primary" id="hostBtn" type="button">Play on phones</button><button class="btn" id="joinBtn" type="button">Join a game on this device</button><p class="jerr" id="herr"></p></div>
+    <div id="onBox" hidden><div class="jinfo"><div class="qr" id="qr"></div><div><p class="jl">Scan the code, or go to</p><p class="ju" id="ju"></p><p class="jl">and enter</p><p class="jc" id="jc"></p></div></div>
+      <ul class="seats" id="seats"></ul><button class="btn" id="offBtn" type="button">Stop phone play</button></div></div>
+  ${help(['Guess the secret word one letter at a time. Tap a letter, or type it.', 'Every wrong letter adds a piece to the drawing. Finish the word before the drawing is done!', 'Easy gives you 8 misses, Medium 7, Hard 6. Harder levels use longer words.', 'With more than one player, take turns. You get a point for each letter you find, and 3 more for finishing the word.', 'A player can pick the word: type it where no one can see. If nobody gets it, the picker gets 5 points.', 'Choose You (computer guesses) to think of a word and see if the computer can figure it out.'])}`;
+function syncPanel() {
+  const ai = cfg.mode === 'ai';
+  press('mode', cfg.mode); press('lvl', cfg.lvl); press('np', cfg.n);
+  $('lvlLbl').textContent = ai ? 'How smart is the computer?' : 'Level';
+  $('catBox').hidden = cfg.mode !== 'cpu';
+  $('plBox').hidden = ai || !!ON || !!GUEST;
+  $('mode').querySelector('[data-v="ai"]').disabled = !!ON;
+  if (!$('pnames').contains(document.activeElement)) $('pnames').innerHTML = cfg.n > 1 ? cfg.names.slice(0, cfg.n).map((n, i) => `<input data-i="${i}" maxlength="14" value="${esc(n)}" aria-label="Player ${i + 1} name">`).join('') : '';
+  $('reset').hidden = ai ? false : !(S && S.players.length > 1) && !!ON;
+}
+onSeg('mode', v => { if (v === cfg.mode || (ON && v === 'ai')) return; cfg.mode = v; saveCfg(); restart(); });
+onSeg('lvl', v => { if (v === cfg.lvl) return; cfg.lvl = v; saveCfg(); restart(); });
+onSeg('np', v => { cfg.n = +v; saveCfg(); restart(); });
+$('cat').addEventListener('change', e => { cfg.cat = e.target.value; saveCfg(); restart(); });
+$('pnames').addEventListener('input', e => { const i = +e.target.dataset.i; cfg.names[i] = e.target.value.trim() || 'Player ' + (i + 1); saveCfg(); if (S && S.players[i] && !ON) { S.players[i].name = cfg.names[i]; draw(); } });
+$('new').addEventListener('click', () => { if (GUEST) return; if (S && S.phase === 'wait') return; if (S && S.mode !== 'ai' && S.phase === 'play' && S.players.length > 1) S.round--; newRound(); });
+$('again').addEventListener('click', () => { if (GUEST) { GUEST.send('again', null); $('again').disabled = true; $('again').textContent = 'Asked the host…'; return; } newRound(); });
+$('reset').addEventListener('click', () => { if (cfg.mode === 'ai') { cfg.ai = { you: 0, cpu: 0 }; saveCfg(); } else if (S && S.players.length > 1) S.players.forEach(p => { p.score = 0; }); else store.set(K + '-tally', { w: 0, l: 0 }); draw(); });
+function restart() { if (GUEST) return; if (ON) { ON.keep = S ? S.players.map(p => Object.assign({}, p, { score: 0 })) : []; } S = null; newMatch(); }
+
+/* ---------- phone play ---------- */
+if (!CR) $('onl').hidden = true;
+function hostUI() {
+  $('offBox').hidden = !!ON; $('onBox').hidden = !ON; if (!ON) return;
+  $('jc').textContent = ON.code; $('ju').innerHTML = CR.urlHTML(CR.shortURL('hangman.html'));
+  $('seats').innerHTML = S.players.map((p, i) => { const ph = ON.P[p.uid]; return `<li>${tokHTML(i)}<span>${esc(p.name)}${ph && ph.online === false ? ' (offline)' : ''}</span><button class="btn sm" data-free="${i}" type="button">Remove</button></li>`; }).join('') || '<li><span>Waiting for phones…</span></li>';
+}
+function viewOf() {
+  const v = Object.assign({}, S);
+  const w = S.word || '', got = S.got || [];
+  if (S.phase !== 'over') { v.shown = [...w].map(c => /[a-z]/.test(c) && !got.includes(c) ? '_' : c).join(''); v.hits = got.filter(c => w.includes(c)).join(''); v.word = ''; }
+  return v;
+}
+function pub() {
+  hostUI();
+  ON.room.publish({ gid: S.gid || 'w', s: JSON.stringify(viewOf()) });
+  ON.room.inputs(S.gid || 'w', (uid, a, x) => {
+    const i = S.players.findIndex(p => p.uid === uid); if (i < 0) return;
+    if (a === 'g' && S.phase === 'play' && S.turn === i) guess(String(x || ''));
+    else if (a === 'w' && S.phase === 'set' && S.picker === i) { try { const o = JSON.parse(x); setWord(o.w, o.h); } catch (e) {} }
+    else if (a === 'again' && S.phase === 'over') newRound();
+  });
+}
+function syncPhones() {
+  const ids = Object.entries(ON.P).filter(([, p]) => p && p.name && !p.kicked).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0)).map(x => x[0]);
+  for (const u of ids) { const p = S.players.find(q => q.uid === u); if (p) p.name = String(ON.P[u].name).slice(0, 14); else if (S.players.length < 6) S.players.push({ name: String(ON.P[u].name).slice(0, 14), uid: u, score: 0 }); }
+  draw();
+}
+async function startHost() {
+  $('hostBtn').disabled = true; $('hostBtn').textContent = 'Opening a room…'; $('herr').textContent = '';
+  let room;
+  try { room = await CR.host('hangman', 'closet-hangman-room'); }
+  catch (e) { $('hostBtn').disabled = false; $('hostBtn').textContent = 'Play on phones'; $('herr').textContent = "Couldn't open a room. Check the internet, then try again."; return; }
+  ON = { code: room.code, room, P: {} };
+  if (cfg.mode === 'ai') { cfg.mode = 'cpu'; saveCfg(); }
+  S = null; newMatch();
+  CR.qr($('qr'), CR.pageURL('hangman.html', ON.code));
+  room.players(v => { ON.P = v || {}; syncPhones(); });
+  $('hostBtn').disabled = false; $('hostBtn').textContent = 'Play on phones';
+}
+if (CR) {
+  $('hostBtn').addEventListener('click', startHost);
+  $('offBtn').addEventListener('click', () => { if (!ON) return; ON.room.inputs('', () => {}); ON.room.publish({ gid: '', closed: true }); ON = null; hostUI(); S = null; newMatch(); });
+  $('seats').addEventListener('click', e => { const b = e.target.closest('[data-free]'); if (!b || !ON) return; const i = +b.dataset.free, p = S.players[i]; if (!p) return; ON.room.kick(p.uid).catch(() => {}); S.players.splice(i, 1); if (S.phase !== 'wait') { S.phase = 'wait'; } draw(); });
+}
+const JS = 'closet-hangman-join', QS = new URLSearchParams(location.search), QC = (QS.get('c') || '').toUpperCase();
+const jstore = () => CR && CR.DEV ? sessionStorage : localStorage;
+const jget = () => { try { return JSON.parse(jstore().getItem(JS) || '{}'); } catch (e) { return {}; } };
+const jset = o => { try { jstore().setItem(JS, JSON.stringify(o)); } catch (e) {} };
+function joinCard(msg, code) {
+  document.body.classList.add('guest'); $('jcard').hidden = false; $('gbar').hidden = true; $('sheet').hidden = true; $('top').hidden = true; $('below').hidden = true;
+  const j = jget(); $('jcode').value = code || j.code || ''; $('jname').value = j.name || ''; $('jerr').textContent = msg || '';
+  (!$('jcode').value ? $('jcode') : $('jname')).focus();
+}
+async function guestJoin(code, name) {
+  name = String(name || '').trim().slice(0, 14); if (!name) return joinCard('Type your name.', code);
+  $('jgo').disabled = true; $('jgo').textContent = 'Joining…';
+  let R;
+  try { R = await CR.join(code, 'hangman', { name }); }
+  catch (e) { $('jgo').disabled = false; $('jgo').textContent = 'Join'; return joinCard(e && e.user ? e.message : "Couldn't connect. Check the internet, then try again.", code); }
+  $('jgo').disabled = false; $('jgo').textContent = 'Join'; jset({ code: R.code, name });
+  GUEST = { R, gid: '', send(a, x) { if (GUEST.gid) R.send(GUEST.gid, a, x).catch(() => {}); } };
+  $('jcard').hidden = true; $('gbar').hidden = false; $('sheet').hidden = false; $('top').hidden = false; $('below').hidden = false;
+  let buzz = '';
+  R.state(v => {
+    if (!GUEST) return;
+    if (!v || v.closed || !v.s) { S = null; $('board').innerHTML = '<div class="card2"><h2>Waiting for the host…</h2></div>'; $('below').innerHTML = ''; $('status').textContent = ''; $('gtxt').textContent = `Room ${R.code}`; return; }
+    const was = S;
+    try { S = JSON.parse(v.s); } catch (e) { return; }
+    if (was && was.gid !== S.gid) myWord = '';
+    GUEST.gid = v.gid;
+    draw(!!was && was.miss !== S.miss);
+    if (S.phase === 'over' && (!was || was.phase !== 'over')) setTimeout(showEnd, 900);
+    if (S.phase !== 'over') $('over').hidden = true;
+    const me = myIndex(), t = S.gid + ':' + (S.got || []).length + ':' + S.phase;
+    if (((S.phase === 'play' && S.turn === me) || (S.phase === 'set' && S.picker === me)) && buzz !== t) { buzz = t; try { navigator.vibrate && navigator.vibrate(60); } catch (e) {} }
+  });
+}
+if (CR) {
+  $('joinBtn').addEventListener('click', () => joinCard(''));
+  $('jgo').addEventListener('click', () => guestJoin($('jcode').value, $('jname').value));
+  $('jname').addEventListener('keydown', e => { if (e.key === 'Enter') $('jgo').click(); });
+  $('jcancel').addEventListener('click', () => { document.body.classList.remove('guest'); $('jcard').hidden = true; $('sheet').hidden = false; $('top').hidden = false; $('below').hidden = false; if (QC) history.replaceState(null, '', location.pathname + (CR.DEV ? '?dev=1' : '')); draw(); });
+  $('gleave').addEventListener('click', e => { const b = e.currentTarget; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap again'; setTimeout(() => { delete b.dataset.arm; b.textContent = 'Leave'; }, 3000); return; }
+    if (GUEST) GUEST.R.leave().catch(() => {}); GUEST = null; const j = jget(); jset({ name: j.name }); location.href = location.pathname + (CR.DEV ? '?dev=1' : ''); });
+}
+
+newMatch();
+if (CR && QC) { const j = jget(); if (j.code === QC && j.name) guestJoin(QC, j.name); else joinCard('', QC); }
+window.__hm = { get S() { return S; }, guess, setWord, aiAnswer, marks: m => { marks = new Set(m); }, cands: () => candidates(), restart, cfg };
+}
+</script>
+</body>
+</html>

@@ -369,3 +369,36 @@ body.tv[data-game="lobby"] #cupbox{background:rgba(13,36,27,.72)}
 .tv .gcard[data-g="memory"] .sets label:first-child{flex:0 0 3.7em}
 .tv .gcard[data-g="memory"] .sets label:last-child select{padding-right:1.3em;background-position:right .4em center}
 .tv .gcard.want{box-shadow:0 0 0 .28em var(--gold),0 12px 26px -16px rgba(0,0,0,.75)}
+
+/* ---------- Piles ---------- */
+.pwrap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(16em,22em) minmax(0,1fr);gap:2vw;align-items:center}
+.pside{display:flex;flex-direction:column;gap:1.4vh;padding:2.4vh 1.3vw;background:var(--glass);border:1px solid var(--glassEdge);border-radius:24px;box-shadow:var(--lift)}
+.pside .kick{margin:0;font-size:.82em}
+.pteam{border-radius:16px;padding:.6em .8em;background:var(--glass2);border:2px solid transparent}
+.pteam.red{border-color:#ff6a5a}.pteam.blk{border-color:#cfd6e0}
+.pteam header{display:flex;justify-content:space-between;align-items:center}
+.pteam h3{margin:0;font:600 1.15em var(--fd)}
+.pteam header b{font:700 1.6em var(--fd);color:var(--gold)}
+.pteam ul{list-style:none;margin:.3em 0 0;padding:0;display:grid;gap:.3em}
+.pteam li{display:flex;align-items:center;gap:.5em;padding:.2em .4em;border-radius:10px}
+.pteam li.on{background:rgba(255,210,63,.2);box-shadow:inset 0 0 0 2px #ffd23f}
+.pteam .nm{flex:1;font-weight:700}
+.pteam .pc{font-size:.8em;opacity:.8}
+.pcaught{margin:.4em 0 0;font-size:.8em}
+.prule{margin:0;font-size:.85em;opacity:.85}
+.pmid{display:grid;justify-items:center;gap:2.2vh}
+.pturn{display:flex;align-items:center;gap:.6em}
+.pturn h2{margin:0;font:600 1.9em var(--fd)}
+.tv .pcastle{gap:3.4vh 2.2vw;padding:2.6vh 2.4vw;border-radius:28px;background:radial-gradient(ellipse at 50% 40%,#2b8a86,#1d6866 62%,#14504f);box-shadow:var(--lift),inset 0 0 0 3px rgba(255,255,255,.12)}
+.tv .pcastle .pcd{--w:min(7.4em,11vh)}
+.tv .ppile .pval{font-size:1.25em}
+.tv .ppile.t0 .pcd{outline:.22em solid rgba(255,255,255,0)}
+.tv .ppile.last .pcd{box-shadow:0 0 0 .25em #ffd23f,0 .5em 1.2em rgba(0,0,0,.4)}
+.pmsg{margin:0;min-height:2.6em;max-width:36em;text-align:center;font:600 1.2em/1.3 var(--fd)}
+/* nine games: five across (the Classic card stays a slim row underneath) */
+.tv .cards{grid-template-columns:repeat(5,minmax(0,1fr));gap:1.2vh .7vw}
+.tv .gcard{font-size:.9em;padding:.75em .7em .7em}
+.tv .gcard .sets{gap:.35em}
+@media (max-width:900px){.tv .cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tv .gcard[data-g="trivia"] .sets label:first-child{flex:0 0 4.5em}
+.tv .gcard[data-g="trivia"] .sets label:last-child select,.tv .gcard[data-g="memory"] .sets label:last-child select{padding-right:1.2em;padding-left:.45em;background-position:right .35em center}

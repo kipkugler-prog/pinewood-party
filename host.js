@@ -1,7 +1,7 @@
 // TV / host screen. The TV runs the game: it owns the room, the timers and the scoring.
-import { connect } from './net.js?v=20261124';
-import { $, $$, esc, clean, obj, arr, loadContent, avatar, animateStrokes, PCOLORS } from './common.js?v=20261124';
-import { GAMES, ORDER, rankTV, TROPHY, champLine } from './games.js?v=20261124';
+import { connect } from './net.js?v=20261219';
+import { $, $$, esc, clean, obj, arr, loadContent, avatar, animateStrokes, PCOLORS } from './common.js?v=20261219';
+import { GAMES, ORDER, rankTV, TROPHY, champLine } from './games.js?v=20261219';
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const ROOMKEY = 'pp-host-room';
@@ -21,6 +21,7 @@ const ICON = {
   memory: '<rect x="2.6" y="4.6" width="9.6" height="13.6" rx="2" transform="rotate(-9 7.4 11.4)"/><rect x="11.6" y="5.4" width="9.6" height="13.6" rx="2"/><circle cx="16.4" cy="10.4" r="1.9"/><path d="M13.9 15.6c.5-1.3 1.3-1.9 2.5-1.9s2 .6 2.5 1.9"/>',
   fibs: '<path d="M5 3.5h10l4 4V20.5H5z"/><path d="M8.5 11h7M8.5 15.5h2.5M13.5 15.5h2"/>',
   quip: '<path d="M3.5 5h11v7.5h-6l-3.5 3v-3H3.5z"/><path d="M17 8.5h3.5v7.5H19v3l-3.5-3h-5v-1.5"/>',
+  piles: '<rect x="3" y="3" width="7.5" height="10" rx="1.4"/><rect x="13.5" y="3" width="7.5" height="10" rx="1.4"/><rect x="3" y="15" width="7.5" height="6" rx="1.4"/><rect x="13.5" y="15" width="7.5" height="6" rx="1.4"/><path d="M6.8 6.5v3M17.2 6.5v3"/>',
   classic: '<rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M8 21h8M12 17.5V21"/>'
 };
 const CARD = {
@@ -31,7 +32,8 @@ const CARD = {
   guess: { tag: 'Whose answer is this?', need: 'All play' },
   memory: { tag: 'Find the matching babies', need: 'Take turns' },
   fibs: { tag: 'Fool everyone with a fake', need: '2+ players' },
-  quip: { tag: 'Funniest answer wins', need: '3+ players' }
+  quip: { tag: 'Funniest answer wins', need: '3+ players' },
+  piles: { tag: 'Take over the castle', need: 'Take turns' }
 };
 const SHORTLABEL = { 'Drawings to judge': 'Drawings', 'Turns each': 'Turns each', Difficulty: 'Level' };
 const svgIcon = id => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICON[id] || ''}</svg>`;
@@ -166,7 +168,7 @@ function render() {
   if (S.phase === 'final') {
     const g = GAMES[S.game], scores = obj(S.view && S.view.scores), won = Object.values(scores).some(v => v > 0);
     const confetti = won ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37 + 11) % 100}%;--d:${(i % 7) * .22}s;--r:${(i * 53) % 360}deg;--c:${['#ffd23f', '#45c6bf', '#ff7aa8', '#ffffff', '#ffa94d', '#b9a3ff'][i % 6]}"></i>`).join('')}</div>` : '';
-    $('#stage').innerHTML = `<div class="finalwrap">${confetti}<div class="champ">${TROPHY}<div><p class="kick">${esc(g.name)}</p><h2>${esc(champLine(scores, P))}</h2></div></div><div class="finalmain">${rankTV(scores, P, 'Final scores', 10)}</div><div class="finalside">${rankTV(S.cup, P, 'Family Cup · all games tonight', 8)}<button class="go big" id="tolobby">Back to the game menu</button></div></div>`;
+    $('#stage').innerHTML = `<div class="finalwrap">${confetti}<div class="champ">${TROPHY}<div><p class="kick">${esc(g.name)}</p><h2>${esc((S.view && S.view.champ) || champLine(scores, P))}</h2></div></div><div class="finalmain">${rankTV(scores, P, 'Final scores', 10)}</div><div class="finalside">${rankTV(S.cup, P, 'Family Cup · all games tonight', 8)}<button class="go big" id="tolobby">Back to the game menu</button></div></div>`;
     $('#tolobby').onclick = toLobby; renderProgress(); return;
   }
   $('#stage').innerHTML = `<div class="anim" data-phase="${esc(S.phase)}" style="--gc:${game.color}">${game.tv(S, P) || ''}</div>`;

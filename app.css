@@ -209,3 +209,20 @@ body:has(#jf) .hostlink{display:block}
 .res .trophy{width:96px;display:block;margin:0 auto 6px}
 .gcard.classic .go{text-decoration:none;display:inline-flex;align-items:center}
 .hostlink a{color:inherit}
+
+/* ---------- Piles: playing cards (TV and phone) ---------- */
+.pcd{--w:3.2em;position:relative;display:inline-grid;place-items:center;width:var(--w);aspect-ratio:5/7;border-radius:calc(var(--w) * .1);background:#fffdf8;color:#1d2330;border:2px solid #d9d2c4;box-shadow:0 .18em .4em rgba(0,0,0,.35);font-family:var(--fd);line-height:1;box-sizing:border-box}
+.pcd.r{color:#d23a2e}
+.pcd b{position:absolute;left:8%;top:6%;font-size:calc(var(--w) * .3);font-weight:700}
+.pcd i{font-style:normal;font-size:calc(var(--w) * .55);margin-top:18%}
+.pcd.back{background:repeating-linear-gradient(45deg,#1f7a5c 0 6px,#25926d 6px 12px);border-color:#fffdf8}
+.pcd.xs{--w:1.6em;vertical-align:middle;margin:0 .12em;border-width:1px}
+.pcd.pop{animation:pcdpop .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pcdpop{from{transform:translateY(-.8em) scale(.8)}}
+.av.cpu{background:#2f6b4f;font-size:1.1em}
+.pcastle{display:grid;grid-template-columns:repeat(4,auto);justify-content:center}
+.ppile{position:relative;display:grid;place-items:center;padding:0;border:0;background:none;color:inherit;font:inherit}
+.ppile .under{position:absolute;inset:0;width:var(--w);aspect-ratio:5/7;margin:auto;transform:translate(.25em,.25em);border-radius:calc(var(--w) * .1);background:#fffdf8;opacity:.45}
+.ppile .pval{position:absolute;right:-.55em;top:-.6em;z-index:2;min-width:1.7em;height:1.7em;padding:0 .25em;border-radius:1em;display:grid;place-items:center;background:#1d2330;color:#fff;font:700 .95em/1 var(--fd);border:2px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,.4)}
+.ppile .pval.r{background:#d23a2e}
+.ppile .pn{position:absolute;left:-.5em;bottom:-.5em;z-index:2;min-width:1.5em;height:1.5em;border-radius:1em;display:grid;place-items:center;background:var(--gold,#ffd23f);color:#1d2330;font:700 .75em/1 var(--fd)}

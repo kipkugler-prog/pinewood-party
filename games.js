@@ -1,6 +1,6 @@
-// The eight games. Each game has host logic (start/next, run only on the TV) and two views: tv() and phone().
+// The nine games. Each game has host logic (start/next, run only on the TV) and two views: tv() and phone().
 // The TV is the referee: it writes the game state; phones only send their own answers.
-import { esc, shuffle, pick, norm, arr, obj, ANS, LEVELS, imgURL, calRing, MONTHS, avatar } from './common.js?v=20261124';
+import { esc, shuffle, pick, norm, arr, obj, ANS, LEVELS, imgURL, calRing, MONTHS, avatar } from './common.js?v=20261219';
 
 const T = { ask: 20, spinAsk: 30, draw: 90, title: 45, vote: 25, write: 50, quipWrite: 90, quipVote: 15, truths: 30, guess: 20, flip: 25, who: 15 };
 const speedPts = (t, t0, dur) => 500 + Math.round(500 * Math.max(0, Math.min(1, 1 - ((t || 0) - t0) / (dur * 1000))));
@@ -645,5 +645,177 @@ const memory = {
   }
 };
 
-export const GAMES = { trivia, spin, doodle, truths, guess, memory, fibs, quip };
-export const ORDER = ['trivia', 'spin', 'doodle', 'truths', 'guess', 'memory', 'fibs', 'quip'];
+// ---------- 9. Piles (take turns, cards) ----------
+// The castle of 12 face-up piles is on the TV. Each phone holds that player's hand.
+// Same color always fits; the other color must beat the pile's number (top card, +1 per same-color neighbor, -1 per other-color neighbor).
+// 1 or 2 players: head to head (a computer joins a lone player). 3+: two teams that alternate seats; a computer evens out odd numbers.
+const PR = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'], PSUIT = '♠♥♦♣', PSN = ['spades', 'hearts', 'diamonds', 'clubs'];
+const PRN = ['', 'Ace', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'Jack', 'Queen', 'King'];
+const pRed = c => c.s === 1 || c.s === 2;
+const pPts = c => c.r === 1 ? 9 : c.r === 13 ? 4 : c.r === 12 ? 3 : c.r === 11 ? 2 : 1;
+const pLabel = c => `${PRN[c.r]} of ${PSN[c.s]}`;
+const pColor = r => r ? 'red' : 'black';
+const PNB = Array.from({ length: 12 }, (_, i) => { const r = Math.floor(i / 4), c = i % 4, o = []; if (r) o.push(i - 4); if (r < 2) o.push(i + 4); if (c) o.push(i - 1); if (c < 3) o.push(i + 1); return o; });
+const pTop = (pl, i) => { const a = arr(pl[i]); return a[a.length - 1]; };
+function pEff(pl, i) { const t = pTop(pl, i); let v = t.r; for (const j of PNB[i]) v += pRed(pTop(pl, j)) === pRed(t) ? 1 : -1; return v; }
+const pFits = (pl, c, i) => pRed(c) === pRed(pTop(pl, i)) || c.r > pEff(pl, i);
+const pLegal = (pl, hand) => { const o = []; hand.forEach((c, h) => { for (let i = 0; i < 12; i++) if (pFits(pl, c, i)) o.push({ h, i }); }); return o; };
+const pCard = (c, cls = '') => c ? `<span class="pcd${pRed(c) ? ' r' : ''}${cls ? ' ' + cls : ''}" aria-label="${esc(pLabel(c))}"><b>${PR[c.r]}</b><i>${PSUIT[c.s]}</i></span>` : `<span class="pcd back${cls ? ' ' + cls : ''}" aria-hidden="true"></span>`;
+function pTeamScore(g, t) {
+  const tred = arr(g.tred).length === 2 ? g.tred : [null, null]; if (tred[t] == null || tred[t] === -1) return 0;
+  const mine = !!tred[t]; let s = 0;
+  for (let i = 0; i < 12; i++) if (pRed(pTop(g.piles, i)) === mine) for (const c of arr(g.piles[i])) if (pRed(c) !== mine) s += pPts(c);
+  for (const c of arr(arr(g.caught)[t])) if (pRed(c) !== mine) s += pPts(c);
+  return s;
+}
+// the computer: how good the castle looks for team t
+function pEval(t, pl, caught, tred) {
+  let s = 0;
+  for (let i = 0; i < 12; i++) {
+    const tp = pTop(pl, i), pr = pRed(tp); let pv = 0;
+    for (const c of arr(pl[i])) if (pRed(c) !== pr) pv += pPts(c);
+    const v = pEff(pl, i), safe = .45 + .55 * Math.max(0, Math.min(14, v)) / 14;
+    const owner = tred[t] == null || tred[t] === -1 ? null : pr === !!tred[t] ? t : 1 - t;
+    if (owner === t) s += pv * safe + .15 * v; else if (owner === 1 - t) s -= pv * safe + .15 * v;
+  }
+  for (const u of [0, 1]) { if (tred[u] == null || tred[u] === -1) continue; let cv = 0; for (const c of arr(caught[u])) if (pRed(c) !== !!tred[u]) cv += pPts(c); s += u === t ? cv : -cv; }
+  return s;
+}
+function pCpu(g, seat) {
+  const t = seat % 2, hand = g.hands[seat], L = pLegal(g.piles, hand);
+  if (!L.length) return null;
+  let best = null, bs = -Infinity;
+  for (const m of L) {
+    const pl = g.piles.map(x => arr(x).slice()), tred = g.tred.slice(), c = hand[m.h]; pl[m.i].push(c);
+    if (tred[0] === -1) { tred[t] = pRed(c) ? 1 : 0; tred[1 - t] = pRed(c) ? 0 : 1; }
+    const v = pEval(t, pl, g.caught, tred) + Math.random() * 1.2;
+    if (v > bs) { bs = v; best = m; }
+  }
+  return best;
+}
+const piles = {
+  id: 'piles', name: 'Piles', color: '#1d8a86',
+  blurb: 'A card game. Build on a castle of 12 piles on the TV, playing from the hand on your phone. Same color always fits; a higher card of the other color takes the pile over.',
+  settings: [],
+  check: () => '',
+  fix(g) { // the database drops empty lists: put them back
+    // (index by position: a list with an empty slot comes back as an object with that key missing)
+    g.seats = arr(g.seats); const pl = obj(g.piles), hs = obj(g.hands), ca = obj(g.caught);
+    g.piles = Array.from({ length: 12 }, (_, i) => arr(pl[i]));
+    g.hands = g.seats.map((_, i) => arr(hs[i])); g.caught = [0, 1].map(t => arr(ca[t]));
+    g.rest = arr(g.rest); g.tred = arr(g.tred).length === 2 ? arr(g.tred) : [-1, -1]; g.scores = obj(g.scores);
+  },
+  start(H) {
+    const hum = H.online().slice(0, 8).map(p => p.uid);
+    const duel = hum.length <= 2;
+    const seats = duel ? (hum.length === 1 ? [hum[0], 'cpu'] : hum) : (hum.length % 2 ? [...hum, 'cpu'] : hum);
+    const d = shuffle(Array.from({ length: 52 }, (_, i) => ({ r: i % 13 + 1, s: Math.floor(i / 13) })));
+    const castle = d.splice(0, 12).map(c => [c]), per = duel ? 10 : Math.floor(40 / seats.length);
+    const hands = seats.map(() => d.splice(0, per).sort((a, b) => (pRed(a) - pRed(b)) || a.r - b.r));
+    H.S.g = { seats, duel, piles: castle, hands, rest: duel ? d : [], caught: [[], []], tred: [-1, -1], turn: Math.floor(Math.random() * seats.length), deal: 1, scores: {}, last: -1, msg: '' };
+    this.fix(H.S.g);
+    H.S.g.msg = `${this.who(H.P, H.S.g, H.S.g.turn)} goes first. The first card played picks the team colors.`;
+    this.turn(H);
+  },
+  who: (P, g, i) => g.seats[i] === 'cpu' ? 'Pinecone Pete' : nameOf(P, g.seats[i]),
+  team(P, g, t) { const c = g.tred[t]; return g.duel ? this.who(P, g, t) : c === -1 ? `Team ${t + 1}` : `${c ? 'Red' : 'Black'} team`; },
+  score(H) { const g = H.S.g; g.scores = {}; g.seats.forEach((u, i) => { if (u !== 'cpu') g.scores[u] = pTeamScore(g, i % 2) * 100; }); },
+  turn(H) {
+    const g = H.S.g;
+    if (g.hands.every(h => !h.length)) {
+      if (g.rest.length) { g.hands = g.seats.map(() => g.rest.splice(0, 10).sort((a, b) => (pRed(a) - pRed(b)) || a.r - b.r)); g.deal = 2; g.msg = 'Second deal! Everyone gets 10 more cards.'; }
+      else {
+        this.score(H); H.finish();
+        const s0 = pTeamScore(g, 0), s1 = pTeamScore(g, 1), w = s0 === s1 ? -1 : s0 > s1 ? 0 : 1;
+        const names = t => g.seats.map((u, i) => i % 2 === t ? this.who(H.P, g, i) : '').filter(Boolean).join(' & ');
+        H.S.view.champ = w < 0 ? `It's a tie, ${s0} to ${s1}!` : g.duel ? `${names(w)} wins, ${Math.max(s0, s1)} to ${Math.min(s0, s1)}!` : `${names(w)} win, ${Math.max(s0, s1)} to ${Math.min(s0, s1)}!`;
+        return;
+      }
+    }
+    for (let k = 0; k < g.seats.length && !g.hands[g.turn % g.seats.length].length; k++) g.turn++;
+    g.turn %= g.seats.length;
+    const u = g.seats[g.turn], away = u !== 'cpu' && !(H.P[u] && H.P[u].online !== false);
+    this.score(H);
+    if (u === 'cpu' || away) H.phase('turn', { auto: 1.8, view: { cur: g.turn, last: g.last, msg: g.msg, cpu: 1 } });
+    else H.phase('turn', { dur: 60, expect: [u], view: { cur: g.turn, last: g.last, msg: g.msg } });
+  },
+  play(H, seat, m) {
+    const g = H.S.g, c = g.hands[seat][m.h], took = pRed(c) !== pRed(pTop(g.piles, m.i));
+    g.hands[seat].splice(m.h, 1); g.piles[m.i].push(c); g.last = m.i;
+    let note = '';
+    if (g.tred[0] === -1) { const t = seat % 2; g.tred[t] = pRed(c) ? 1 : 0; g.tred[1 - t] = pRed(c) ? 0 : 1; note = g.duel ? ` ${this.who(H.P, g, seat)} is ${pColor(pRed(c))} now and collects ${pColor(!pRed(c))} cards.` : ` That makes them the ${pColor(pRed(c))} team.`; }
+    g.msg = `${this.who(H.P, g, seat)} ${took ? 'took over a pile with' : 'played'} the ${pLabel(c)}.${note}`;
+  },
+  pass(H, seat) {
+    const g = H.S.g, q = (seat + 1) % g.seats.length, h = g.hands[seat];
+    if (!h.length) return;
+    const c = h.splice(Math.floor(Math.random() * h.length), 1)[0]; g.caught[q % 2].push(c); g.last = -1;
+    g.msg = `${this.who(H.P, g, seat)} passed, so ${this.who(H.P, g, q)} takes a random card from their hand: the ${pLabel(c)}.`;
+  },
+  next(H) {
+    const S = H.S, g = S.g; this.fix(g);
+    if (S.phase !== 'turn') return;
+    const seat = S.view.cur, u = g.seats[seat], x = obj(H.inputs[u]), hand = g.hands[seat];
+    if (u !== 'cpu' && x.pass) this.pass(H, seat);
+    else if (u !== 'cpu' && Number.isInteger(x.h) && Number.isInteger(x.i) && hand[x.h] && x.i >= 0 && x.i < 12 && pFits(g.piles, hand[x.h], x.i)) this.play(H, seat, x);
+    else { const m = pCpu(g, seat); if (m) { this.play(H, seat, m); if (u !== 'cpu') g.msg = `Time's up! ${g.msg}`; } else this.pass(H, seat); }
+    g.turn = (seat + 1) % g.seats.length;
+    this.turn(H);
+  },
+  castle(g, last, { phone = false, fit = null } = {}) {
+    return `<div class="pcastle${phone ? ' ph' : ''}">${g.piles.map((pl, i) => {
+      const t = pl[pl.length - 1], v = pEff(g.piles, i), own = g.tred[0] === -1 ? '' : pRed(t) === !!g.tred[0] ? ' t0' : ' t1';
+      const ok = fit && fit.has(i);
+      const inner = `${pl.length > 1 ? '<span class="under"></span>' : ''}${pCard(t, i === last ? 'pop' : '')}<span class="pval${pRed(t) ? ' r' : ''}">${v}</span>${pl.length > 1 ? `<span class="pn">${pl.length}</span>` : ''}`;
+      return phone ? `<button class="ppile${own}${ok ? ' ok' : ''}" data-pp="${i}" type="button"${fit && !ok ? ' disabled' : ''} aria-label="Pile ${i + 1}: ${esc(pLabel(t))}, worth ${v}">${inner}</button>` : `<div class="ppile${own}${i === last ? ' last' : ''}">${inner}</div>`;
+    }).join('')}</div>`;
+  },
+  teams(g, P, cur) {
+    return [0, 1].map(t => {
+      const mem = g.seats.map((u, i) => [u, i]).filter(([, i]) => i % 2 === t), col = g.tred[t];
+      return `<div class="pteam${col === -1 ? '' : col ? ' red' : ' blk'}"><header><h3>${esc(this.team(P, g, t))}</h3><b>${pTeamScore(g, t)}</b></header>${g.duel ? '' : ''}<ul>${mem.map(([u, i]) => `<li class="${i === cur ? 'on' : ''}">${u === 'cpu' ? '<span class="av sm cpu" aria-hidden="true">🌲</span>' : avatar(P[u], 'sm')}<span class="nm">${esc(this.who(P, g, i))}</span><span class="pc">${g.hands[i].length} cards</span></li>`).join('')}</ul>${g.caught[t].length ? `<p class="pcaught">From passes: ${g.caught[t].map(c => pCard(c, 'xs')).join('')}</p>` : ''}</div>`;
+    }).join('');
+  },
+  tv(S, P) {
+    const g = S.g; this.fix(g); const v = S.view, cur = v.cur;
+    const colorLine = g.tred[0] === -1 ? 'The first card played picks the colors.' : g.duel ? `${this.who(P, g, 0)} collects ${pColor(!g.tred[0])} cards · ${this.who(P, g, 1)} collects ${pColor(!g.tred[1])} cards` : 'Each team collects the OTHER color under its own color.';
+    return `<div class="pwrap"><aside class="pside">${kicker(g.duel ? (g.rest.length ? 'Head to head · deal 1 of 2' : g.deal === 2 ? 'Head to head · deal 2 of 2' : 'Head to head') : `${g.seats.length} players · 2 teams`)}${this.teams(g, P, cur)}<p class="prule">${esc(colorLine)}</p></aside>
+      <div class="pmid"><div class="pturn">${g.seats[cur] === 'cpu' ? '<span class="av lg cpu" aria-hidden="true">🌲</span>' : avatar(P[g.seats[cur]], 'lg')}<h2>${esc(this.who(P, g, cur))}’s turn</h2></div>${this.castle(g, v.last)}<p class="pmsg">${esc(v.msg || '')}</p></div></div>`;
+  },
+  phone(S, me, mine, P = {}) {
+    const g = S.g; this.fix(g); const v = S.view, seat = g.seats.indexOf(me);
+    if (seat < 0) return lookTV('Watching this one', 'Piles is full, so you’re cheering from the couch.');
+    const hand = g.hands[seat], myTurn = v.cur === seat && !v.cpu, team = this.team(P, g, seat % 2);
+    const col = g.tred[seat % 2], line = col === -1 ? 'Your first card can pick your color.' : `Collect ${pColor(!col)} cards under ${pColor(!!col)} tops.`;
+    if (mine) return wait('Playing…', 'Watch the castle on the TV');
+    const L = myTurn ? pLegal(g.piles, hand) : [];
+    const cards = hand.map((c, h) => `<button type="button" class="pcb${myTurn && L.some(m => m.h === h) ? ' can' : ''}" data-pc="${h}"${myTurn ? '' : ' disabled'}>${pCard(c)}</button>`).join('');
+    return `<div class="pphone" data-seat="${seat}">
+      <h2>${myTurn ? 'Your turn!' : `${esc(this.who(P, g, v.cur))}’s turn`}</h2>
+      <p class="pline">${esc(g.duel ? line : `${team}, with ${g.seats.map((u, i) => i % 2 === seat % 2 && i !== seat ? this.who(P, g, i) : '').filter(Boolean).join(' & ')}. ${line}`)}</p>
+      ${myTurn ? `<p class="phint" id="phint">${L.length ? 'Tap a card in your hand, then a green pile.' : 'No card fits anywhere. You have to pass.'}</p>` : ''}
+      <div class="phand">${cards || '<p class="phint">No cards left. Watch the TV!</p>'}</div>
+      ${this.castle(g, v.last, { phone: true, fit: myTurn ? new Set() : null })}
+      ${myTurn ? `<button type="button" class="ghost ppass${L.length ? '' : ' must'}" id="ppass">Pass</button><p class="psmall">If you pass, the next player takes a random card from your hand.</p>` : ''}
+    </div>`;
+  },
+  // two taps on the phone: pick a card, then a pile it fits on
+  bindPhone({ root, submit, S, me }) {
+    const box = root.querySelector('.pphone'); if (!box) return;
+    const g = S.g, seat = +box.dataset.seat, hand = g.hands[seat]; let sel = -1;
+    const show = () => {
+      box.querySelectorAll('[data-pc]').forEach(b => b.classList.toggle('sel', +b.dataset.pc === sel));
+      box.querySelectorAll('[data-pp]').forEach(b => { const ok = sel >= 0 && pFits(g.piles, hand[sel], +b.dataset.pp); b.classList.toggle('ok', ok); b.disabled = !ok; });
+      const h = box.querySelector('#phint'); if (h && sel >= 0) h.textContent = box.querySelector('[data-pp].ok') ? `Now tap a green pile for the ${pLabel(hand[sel])}.` : `The ${pLabel(hand[sel])} doesn’t fit anywhere. Pick another card.`;
+    };
+    box.addEventListener('click', e => {
+      const c = e.target.closest('[data-pc]'), p = e.target.closest('[data-pp]');
+      if (c && !c.disabled) { sel = sel === +c.dataset.pc ? -1 : +c.dataset.pc; show(); return; }
+      if (p && !p.disabled && sel >= 0) { submit({ h: sel, i: +p.dataset.pp, t: Date.now() }); return; }
+      if (e.target.closest('#ppass')) { const b = e.target.closest('#ppass'); if (b.dataset.arm || b.classList.contains('must')) submit({ pass: 1, t: Date.now() }); else { b.dataset.arm = 1; b.textContent = 'Tap again to pass'; } }
+    });
+  }
+};
+
+export const GAMES = { trivia, spin, doodle, truths, guess, memory, fibs, quip, piles };
+export const ORDER = ['trivia', 'spin', 'doodle', 'truths', 'guess', 'memory', 'fibs', 'quip', 'piles'];

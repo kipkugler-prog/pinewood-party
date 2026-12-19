@@ -1,7 +1,7 @@
 // Phone / player screen: join with a room code, then answer, draw and vote.
-import { connect } from './net.js?v=20261124';
-import { $, $$, esc, obj, arr, avatar, PCOLORS, LEVELS, INK, PEN, drawStrokes } from './common.js?v=20261124';
-import { GAMES, TROPHY } from './games.js?v=20261124';
+import { connect } from './net.js?v=20261219';
+import { $, $$, esc, obj, arr, avatar, PCOLORS, LEVELS, INK, PEN, drawStrokes } from './common.js?v=20261219';
+import { GAMES, TROPHY } from './games.js?v=20261219';
 
 const KEY = 'pp-join';
 let net, code = '', me = '', S = null, P = {}, mine = null, mineKey = '', shown = '', unsubs = [], pad = null, autoSent = '', lastPts = -1;
@@ -190,6 +190,7 @@ function bind() {
     };
   }
   if ($('#pad')) setupPad();
+  if (g && g.bindPhone && S.phase !== 'final') g.bindPhone({ root: app, submit, S, me });
 }
 function clock() {
   const t = $('#ptimer'); if (!t || !S) return;
